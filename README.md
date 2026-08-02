@@ -1,0 +1,56 @@
+# Persona Life Tracker
+
+A Persona-5-styled life tracker built with **React Native (Expo SDK 54)**. Plan your day across morning/afternoon/evening slots, grow six ability stats, deepen "social links" with the people in your life, keep a wallet ledger, and watch a full-screen rank-up "slam" when a bond levels. Ported faithfully from the original Claude Design canvas — every screen, sheet, and animation.
+
+## Requirements
+
+- Node 18+
+- The **Expo Go** app on your phone (this project targets **SDK 54**, the max your device supports)
+
+## Run it
+
+```bash
+npm install        # if node_modules isn't present
+npx expo start
+```
+
+Then scan the QR code with Expo Go (iOS: Camera app; Android: the Expo Go scanner). Press `i` / `a` in the terminal to open an iOS simulator / Android emulator if you have them.
+
+> This project is pinned to **Expo SDK 54** on purpose — newer SDKs won't open in the Expo Go build on the target device. Keep `expo` at `~54` and use `npx expo install <pkg>` so native deps stay SDK-54-compatible.
+
+## What's inside
+
+- **Home** — time-slot picker, today's plan (tap a card to complete it, `···` to edit), momentum tiles, evening forecast.
+- **Social Stats** — six stats with animated ring gauges, tier labels, progress meters, weakest-link callout.
+- **Social Links** — bond roster; tap one for a detail sheet with progress, unlock reward, history beats, and *Spend time / Message / Edit*.
+- **Calendar** — July 2026 grid with event dots + exam hatching and a selected-day detail.
+- **Wallet** — balance headline, in/out/rent summary, editable ledger.
+- **Command menu** — the floating **MENU** button opens the full-screen navigation takeover.
+
+### Core mechanics (all ported 1:1)
+
+- Stat leveling curve `statNeed(level)` and bond rank curve `need(rank, curve)`.
+- "One action per time slot" lock with automatic slot advance on completion.
+- Completing a task feeds a stat, optionally moves money (auto-ledger entry) and pushes an attached bond +14 — with **undo/refund**.
+- Rank-up celebration, transient reward toasts.
+
+## Architecture
+
+```
+App.tsx                 root: fonts, gesture root, safe area, overlay stack
+src/
+  theme.ts              colors, fonts, easing
+  types.ts              domain types
+  data/seed.ts          constants + initial seeded state
+  logic/                progression math + ui helpers
+  store/useStore.ts     zustand store — all game state & actions
+  components/           primitives (Skew, HardShadow, AngledCard, Halftone,
+                        ProgressRing, Bar, Chip, BottomSheet, Header, form)
+  screens/              Home, Stats, Links, Calendar, Wallet
+  sheets/               Task, Bond, Money, LinkDetail editing surfaces
+  overlays/             RankSlam, Toast, CommandMenu, MenuTrigger
+```
+
+## Motion & performance
+
+All animation runs on the UI thread via **react-native-reanimated 4** (worklets) and **react-native-gesture-handler** — entrance transitions, band sweeps, the drag-to-dismiss sheets, ring/bar fills, the rank-up slam, and the marching header stripe. The Persona clip-path silhouettes are drawn with **react-native-svg** polygons (RN has no CSS `clip-path`), and the hard offset "box-shadows" are real offset layers rather than blurred native shadows.

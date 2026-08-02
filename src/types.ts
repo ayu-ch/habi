@@ -1,0 +1,124 @@
+// ─────────────────────────────────────────────────────────────
+// Domain types for the Persona Life Tracker.
+// ─────────────────────────────────────────────────────────────
+
+export type ScreenId = 'home' | 'stats' | 'links' | 'cal' | 'money';
+export type SheetId = 'task' | 'link' | 'money' | 'event' | 'group' | null;
+
+/** Cloud sync state, surfaced in the UI. */
+export type SyncStatus = 'idle' | 'offline' | 'syncing' | 'synced' | 'error';
+
+/** A trackable ability score (KNOWLEDGE, CHARM, …). */
+export interface Stat {
+  id: string;
+  name: string;
+  level: number;
+  pts: number;
+}
+
+/** A relationship / "social link" with a person. */
+export interface Beat {
+  when: string;
+  text: string;
+}
+export interface Link {
+  id: number;
+  name: string;
+  arcana: string;
+  role: string;
+  rank: number;
+  pts: number;
+  seen: string;
+  reward: string;
+  beats: Beat[];
+}
+
+/** A planned action for a given day + time slot. */
+export interface Task {
+  id: string;
+  day: number;
+  slot: number; // 0 morning, 1 afternoon, 2 evening
+  title: string;
+  sub: string;
+  stat: string; // Stat id it feeds
+  amt: number; // 1..5
+  linkIds: number[]; // bonds this task is shared with
+  yen: number; // money it moves on completion (+ earns, - spends)
+  done: boolean;
+}
+
+/** A named set of bonds, for attaching several people at once. */
+export interface Group {
+  id: number;
+  name: string;
+  memberIds: number[];
+}
+
+/** A wallet ledger entry. */
+export interface Ledger {
+  id: string;
+  label: string;
+  amount: number;
+  cat: string;
+  day: number;
+  fromTask?: string; // set when auto-created from a completed task
+}
+
+/** A user-created calendar marker (exam / deadline / event). */
+export interface CalEvent {
+  id: string;
+  day: number;
+  time: string; // free text, e.g. "09:00" or "—"
+  title: string;
+  note: string;
+  kind: 'EXAM' | 'DUE' | 'EVENT';
+}
+
+export interface Slam {
+  arcana: string;
+  head: string;
+  rank: number;
+  line: string;
+}
+
+export interface Toast {
+  big: string;
+  small: string;
+}
+
+/** Money category with its accent color. */
+export interface Cat {
+  id: string;
+  col: string;
+}
+
+/** The working form state used by every editing sheet. */
+export interface FormState {
+  id?: string | number | null;
+  // task
+  title?: string;
+  sub?: string;
+  slot?: number;
+  stat?: string;
+  amt?: number;
+  linkIds?: number[]; // bonds attached to the task being edited
+  yen?: string; // positive magnitude; sign comes from yenDir
+  yenDir?: number; // +1 earns, -1 spends
+  day?: number;
+  done?: boolean;
+  // link
+  name?: string;
+  role?: string;
+  arcana?: string;
+  rank?: number;
+  // group
+  memberIds?: number[];
+  // money
+  amount?: string;
+  label?: string;
+  cat?: string;
+  dir?: number; // +1 earned, -1 spent
+  // calendar event
+  time?: string;
+  kind?: string;
+}
