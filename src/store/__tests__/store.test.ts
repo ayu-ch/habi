@@ -19,7 +19,6 @@ const makeTask = (over: Partial<Task> = {}): Task => ({
 const makeLink = (id: number): Link => ({
   id,
   name: 'Mei Sakurai',
-  arcana: 'THE STAR',
   role: '',
   rank: 1,
   pts: 0,

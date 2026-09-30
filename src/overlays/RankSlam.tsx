@@ -16,7 +16,7 @@ export function RankSlam() {
 
   const band = useProgress(0, 420);
   const bandR = useProgress(70, 500);
-  const arcana = useProgress(40, 300);
+  const who = useProgress(40, 300);
   const head = useProgress(80, 400);
   const rank = useProgress(300, 340);
   const line = useProgress(440, 360);
@@ -24,7 +24,7 @@ export function RankSlam() {
 
   const bandStyle = useAnimatedStyle(() => ({ transform: [{ translateX: (band.value - 1) * 700 }, { rotate: '-9deg' }] }));
   const bandRStyle = useAnimatedStyle(() => ({ transform: [{ translateX: (1 - bandR.value) * 700 }, { rotate: '-9deg' }] }));
-  const arcanaStyle = useAnimatedStyle(() => ({ opacity: arcana.value }));
+  const whoStyle = useAnimatedStyle(() => ({ opacity: who.value }));
   const headStyle = useAnimatedStyle(() => {
     const p = head.value;
     const scale = p < 0.55 ? interpolate(p, [0, 0.55], [1.6, 0.93]) : interpolate(p, [0.55, 1], [0.93, 1]);
@@ -47,7 +47,7 @@ export function RankSlam() {
       <Animated.View style={[{ position: 'absolute', top: 376, left: -80, width: 600, height: 12, backgroundColor: C.white }, bandRStyle]} />
 
       <View style={{ paddingHorizontal: 26, alignItems: 'center' }}>
-        <Animated.Text style={[{ fontFamily: FONT.mono, fontSize: 10, letterSpacing: 6, color: C.white }, arcanaStyle]}>{slam.arcana}</Animated.Text>
+        <Animated.Text style={[{ fontFamily: FONT.mono, fontSize: 10, letterSpacing: 6, color: C.white }, whoStyle]}>{slam.who}</Animated.Text>
         <Animated.View style={[{ marginTop: 10 }, headStyle]}>
           <Text style={{ fontFamily: FONT.anton, fontSize: 44, lineHeight: 52, letterSpacing: 0.5, color: C.white, transform: [{ skewX: '-8deg' }], textShadowColor: C.ink, textShadowOffset: { width: 5, height: 5 }, textShadowRadius: 0, textAlign: 'center' }}>
             {slam.head}

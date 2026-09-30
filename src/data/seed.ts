@@ -16,13 +16,6 @@ export const TIERS = [
   'Peerless',
 ];
 
-export const ARCANA = [
-  'THE FOOL', 'THE MAGICIAN', 'THE PRIESTESS', 'THE EMPRESS', 'THE EMPEROR',
-  'THE HIEROPHANT', 'THE LOVERS', 'THE CHARIOT', 'JUSTICE', 'THE HERMIT',
-  'FORTUNE', 'STRENGTH', 'THE HANGED MAN', 'DEATH', 'TEMPERANCE', 'THE DEVIL',
-  'THE TOWER', 'THE STAR', 'THE MOON', 'THE SUN', 'JUDGEMENT', 'THE WORLD',
-];
-
 export const CATS: Cat[] = [
   { id: 'WAGE', col: '#4ADE80' },
   { id: 'FOOD', col: '#C2410C' },

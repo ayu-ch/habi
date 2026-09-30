@@ -7,6 +7,7 @@
 // ("Unable to resolve ./internetReachability").
 //
 // `.cjs` is added to sourceExts because some deps ship CommonJS-only entries.
+const path = require('path');
 const { getDefaultConfig } = require('expo/metro-config');
 
 const config = getDefaultConfig(__dirname);
@@ -14,5 +15,11 @@ const config = getDefaultConfig(__dirname);
 if (!config.resolver.sourceExts.includes('cjs')) {
   config.resolver.sourceExts.push('cjs');
 }
+
+// functions/ and worker/ are server packages — never bundle them.
+const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const serverDirs = ['functions', 'worker'].map((d) => new RegExp('^' + escape(path.resolve(__dirname, d)) + '[\\\\/].*'));
+const prevBlock = config.resolver.blockList;
+config.resolver.blockList = [...(Array.isArray(prevBlock) ? prevBlock : prevBlock ? [prevBlock] : []), ...serverDirs];
 
 module.exports = config;

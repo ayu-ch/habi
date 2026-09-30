@@ -154,7 +154,7 @@ export function HomeScreen() {
                 : bonds.length > 1
                   ? bonds.length + ' PEOPLE +14'
                   : '',
-            slotName: blocked ? 'SLOT SPENT' : SLOT_NAMES[t.slot],
+            slotName: blocked ? 'SLOT SPENT' : SLOT_NAMES[t.slot] + (t.time ? ' · ' + t.time : ''),
           };
           return { t, d };
         }),

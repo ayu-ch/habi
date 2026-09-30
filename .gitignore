@@ -21,6 +21,9 @@ expo-env.d.ts
 # Metro
 .metro-health-check*
 
+# editor swap files
+*.swp
+
 # debug
 npm-debug.*
 yarn-debug.*

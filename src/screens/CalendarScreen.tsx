@@ -31,6 +31,9 @@ function ExamHatch() {
 export function CalendarScreen() {
   const tasks = useStore((s) => s.tasks);
   const events = useStore((s) => s.events);
+  const journal = useStore((s) => s.journal);
+  const links = useStore((s) => s.links);
+  const removeJournal = useStore((s) => s.removeJournal);
   const calDay = useStore((s) => s.calDay);
   const setCalDay = useStore((s) => s.setCalDay);
   const openTask = useStore((s) => s.openTask);
@@ -69,7 +72,7 @@ export function CalendarScreen() {
       .filter((t) => t.day === calDay)
       .map((t) => ({
         id: t.id,
-        time: SLOT_NAMES[t.slot].slice(0, 3),
+        time: t.time ?? SLOT_NAMES[t.slot].slice(0, 3),
         title: t.title,
         note: (t.done ? '✓ done · ' : '') + '+' + t.amt + ' ' + (statOf(t.stat)?.name ?? '') + (t.yen ? ' · ' + yen(t.yen) : ''),
         kind: 'TASK',
@@ -81,6 +84,14 @@ export function CalendarScreen() {
     if (!all.length) return [{ id: 'none', time: '—', title: 'Nothing scheduled', note: 'An open day — add a task or an event.', kind: 'FREE', col: C.muted2, editable: false, raw: null }];
     return all;
   }, [tasks, events, calDay, statOf]);
+
+  const dayJournal = useMemo(
+    () =>
+      journal
+        .filter((j) => j.day === calDay)
+        .map((j) => ({ ...j, who: j.linkIds.map((id) => links.find((l) => l.id === id)?.name).filter(Boolean).join(', ') })),
+    [journal, links, calDay],
+  );
 
   const selDayStr = `${MONTH_ABBR} ${calDay}`;
   const selWeekday = WEEKDAYS[weekdayOf(calDay)];
@@ -163,6 +174,18 @@ export function CalendarScreen() {
           </Pressable>
         </View>
       </View>
+
+      {dayJournal.length ? (
+        <AngledCard shape="leftLow" r={5} fill={C.card} stroke={C.white} strokeWidth={2} shadow={{ dx: 5, dy: 5, color: 'rgba(228,19,43,0.85)' }} style={{ marginTop: 18, paddingHorizontal: 14, paddingTop: 14, paddingBottom: 13, gap: 10 }}>
+          <Text style={{ fontFamily: FONT.monoB, fontSize: 8, letterSpacing: 1.8, color: C.red }}>JOURNAL · {selDayStr} · HOLD TO REMOVE</Text>
+          {dayJournal.map((j) => (
+            <Pressable key={j.id} onLongPress={() => removeJournal(j.id)} accessibilityHint="Long-press to remove">
+              <Text style={{ fontFamily: osw(300), fontSize: 14, lineHeight: 20, color: C.white }}>{j.text}</Text>
+              {j.who ? <Text style={{ fontFamily: FONT.mono, fontSize: 8, letterSpacing: 1, color: C.muted, marginTop: 4 }}>WITH {j.who.toUpperCase()}</Text> : null}
+            </Pressable>
+          ))}
+        </AngledCard>
+      ) : null}
 
       <View style={{ flexDirection: 'row', gap: 10, marginTop: 14, flexWrap: 'wrap' }}>
         {[{ col: C.red, label: 'EXAM' }, { col: '#A80C1D', label: 'DEADLINE' }, { col: C.white, label: 'TASK / EVENT' }].map((g) => (

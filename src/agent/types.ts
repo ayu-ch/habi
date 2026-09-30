@@ -1,0 +1,34 @@
+// ─────────────────────────────────────────────────────────────
+// Talk-agent types. Proposals mirror the tool schemas in
+// functions/src/tools.ts — keep the two in step.
+// ─────────────────────────────────────────────────────────────
+
+type Slot = 'morning' | 'afternoon' | 'evening';
+
+export type Proposal = { id: string } & (
+  | { name: 'add_task'; input: { title: string; note: string; date: string; slot: Slot; time: string; stat: string; effort: number; people: string[]; money: number } }
+  | { name: 'complete_task'; input: { task_id: string } }
+  | { name: 'add_event'; input: { title: string; date: string; time: string; kind: 'EXAM' | 'DUE' | 'EVENT'; note: string } }
+  | { name: 'add_money'; input: { label: string; amount: number; category: string } }
+  | { name: 'log_memory'; input: { people: string[]; beat: string; kind: 'hangout' | 'message' } }
+  | { name: 'remember_fact'; input: { person: string; fact: string } }
+  | { name: 'write_journal'; input: { date: string; text: string; people: string[]; task_id: string } }
+  | { name: 'add_bond'; input: { name: string; role: string } }
+);
+
+/** One line in the chat. Agent lines may carry proposals to review. */
+export interface ChatItem {
+  role: 'user' | 'agent';
+  text: string;
+  proposals?: Proposal[];
+  /** Per-proposal toggle (true = will apply). Same order as `proposals`. */
+  picks?: boolean[];
+  status?: 'pending' | 'applied' | 'dismissed';
+}
+
+/** What the `agent` callable returns. `session` is opaque to the app. */
+export interface AgentResponse {
+  reply: string;
+  proposals: Proposal[];
+  session: string;
+}

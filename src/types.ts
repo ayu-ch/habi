@@ -24,13 +24,14 @@ export interface Beat {
 export interface Link {
   id: number;
   name: string;
-  arcana: string;
   role: string;
   rank: number;
   pts: number;
   seen: string;
   reward: string;
   beats: Beat[];
+  /** Things worth remembering about this person ("likes matcha"). */
+  notes?: string[];
 }
 
 /** A planned action for a given day + time slot. */
@@ -38,6 +39,7 @@ export interface Task {
   id: string;
   day: number;
   slot: number; // 0 morning, 1 afternoon, 2 evening
+  time?: string; // optional clock time, e.g. "17:30"
   title: string;
   sub: string;
   stat: string; // Stat id it feeds
@@ -64,6 +66,15 @@ export interface Ledger {
   fromTask?: string; // set when auto-created from a completed task
 }
 
+/** A day-journal entry — what actually happened, usually written by recall. */
+export interface JournalEntry {
+  id: string;
+  day: number;
+  text: string;
+  linkIds: number[];
+  taskId?: string;
+}
+
 /** A user-created calendar marker (exam / deadline / event). */
 export interface CalEvent {
   id: string;
@@ -75,7 +86,7 @@ export interface CalEvent {
 }
 
 export interface Slam {
-  arcana: string;
+  who: string;
   head: string;
   rank: number;
   line: string;
@@ -109,7 +120,6 @@ export interface FormState {
   // link
   name?: string;
   role?: string;
-  arcana?: string;
   rank?: number;
   // group
   memberIds?: number[];
@@ -118,7 +128,7 @@ export interface FormState {
   label?: string;
   cat?: string;
   dir?: number; // +1 earned, -1 spent
-  // calendar event
+  // calendar event (also a task's optional clock time)
   time?: string;
   kind?: string;
 }

@@ -1,8 +1,9 @@
 // ─────────────────────────────────────────────────────────────
 // TASK SHEET — create / edit a planned action. Feeds a stat, may
-// attach a bond and move money; supports delete + undo.
+// attach a bond and move money; supports delete + undo. New tasks are
+// auto-filled by Jev as you type (see src/jev/useJevAutofill.ts).
 // ─────────────────────────────────────────────────────────────
-import React from 'react';
+import React, { useState } from 'react';
 import { Text, useWindowDimensions, View } from 'react-native';
 import { SLOT_NAMES } from '../data/seed';
 import { DAYS_IN_MONTH, MONTH_ABBR, TODAY } from '../logic/clock';
@@ -12,6 +13,7 @@ import { BottomSheet } from '../components/Sheet';
 import { AnimatedPressable, Chip } from '../components/bits';
 import { FieldLabel, Stepper, TextField } from '../components/form';
 import { Halftone, usePress } from '../components/primitives';
+import { JevStatus, useJevAutofill } from '../jev/useJevAutofill';
 
 const YEN_QUICK = [
   { label: 'CLEAR', v: '' },
@@ -53,6 +55,11 @@ export function TaskSheet() {
   const undoTask = useStore((s) => s.undoTask);
 
   const editing = !!form.id;
+  const [touched, setTouched] = useState({ stat: false, amt: false, people: false });
+  const touch = (k: keyof typeof touched) => {
+    if (!touched[k]) setTouched((t) => ({ ...t, [k]: true }));
+  };
+  const jev = useJevAutofill(!editing, touched);
   const editingTask = editing ? tasks.find((t) => t.id === form.id) : undefined;
   const canUndo = !!(editingTask && editingTask.done);
   const title = form.title ?? '';
@@ -63,9 +70,12 @@ export function TaskSheet() {
   const dirCol = dir > 0 ? C.green : C.red;
   const statName = stats.find((s) => s.id === form.stat)?.name ?? '';
   const linkIds = form.linkIds ?? [];
-  const toggleBond = (id: number) =>
+  const toggleBond = (id: number) => {
+    touch('people');
     setF({ linkIds: linkIds.includes(id) ? linkIds.filter((x) => x !== id) : [...linkIds, id] });
+  };
   const applyGroup = (memberIds: number[]) => {
+    touch('people');
     const merged = new Set(linkIds);
     memberIds.forEach((m) => merged.add(m));
     setF({ linkIds: [...merged] });
@@ -97,6 +107,7 @@ export function TaskSheet() {
         <View>
           <FieldLabel>WHAT ARE YOU DOING</FieldLabel>
           <TextField value={title} onChangeText={(t) => setF({ title: t })} placeholder="Study for the stats final" />
+          {!editing ? <JevBadge status={jev} /> : null}
         </View>
         <View>
           <FieldLabel>DETAIL (OPTIONAL)</FieldLabel>
@@ -113,17 +124,22 @@ export function TaskSheet() {
         </View>
 
         <View>
+          <FieldLabel>TIME (OPTIONAL)</FieldLabel>
+          <TextField value={form.time ?? ''} onChangeText={(t) => setF({ time: t })} placeholder="17:30" muted fontSize={13} weight={300} />
+        </View>
+
+        <View>
           <FieldLabel>WHICH STAT DOES IT FEED</FieldLabel>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
             {stats.map((st, i) => (
-              <Chip key={st.id} label={st.name} on={form.stat === st.id} tone={TINTS[i % TINTS.length]} onPress={() => setF({ stat: st.id })} fontSize={12} letterSpacing={0.6} paddingVertical={9} paddingHorizontal={3} style={{ width: '31.5%' }} />
+              <Chip key={st.id} label={st.name} on={form.stat === st.id} tone={TINTS[i % TINTS.length]} onPress={() => { touch('stat'); setF({ stat: st.id }); }} fontSize={12} letterSpacing={0.6} paddingVertical={9} paddingHorizontal={3} style={{ width: '31.5%' }} />
             ))}
           </View>
         </View>
 
         <View>
           <FieldLabel>HOW MUCH IS IT WORTH</FieldLabel>
-          <Stepper onDown={() => setF({ amt: Math.max(1, amt - 1) })} onUp={() => setF({ amt: Math.min(5, amt + 1) })}>
+          <Stepper onDown={() => { touch('amt'); setF({ amt: Math.max(1, amt - 1) }); }} onUp={() => { touch('amt'); setF({ amt: Math.min(5, amt + 1) }); }}>
             <Text>
               <Text style={{ fontFamily: FONT.anton, fontSize: 22, color: C.white }}>+{amt}</Text>
               <Text style={{ fontFamily: FONT.mono, fontSize: 9, color: C.muted }}>  {statName}</Text>
@@ -147,7 +163,7 @@ export function TaskSheet() {
             </>
           ) : null}
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-            <Chip label="NOBODY" on={linkIds.length === 0} tone={C.muted3} onPress={() => setF({ linkIds: [] })} font={osw(600)} fontSize={12} letterSpacing={0.4} paddingVertical={7} paddingHorizontal={10} />
+            <Chip label="NOBODY" on={linkIds.length === 0} tone={C.muted3} onPress={() => { touch('people'); setF({ linkIds: [] }); }} font={osw(600)} fontSize={12} letterSpacing={0.4} paddingVertical={7} paddingHorizontal={10} />
             {links.map((l, i) => (
               <Chip key={l.id} label={l.name.split(' ')[0]} on={linkIds.includes(l.id)} tone={TINTS[i % TINTS.length]} onPress={() => toggleBond(l.id)} font={osw(600)} fontSize={12} letterSpacing={0.4} paddingVertical={7} paddingHorizontal={10} />
             ))}
@@ -217,5 +233,21 @@ function QuickChip({ label, onPress }: { label: string; onPress: () => void }) {
     <AnimatedPressable onPress={onPress} style={{ paddingHorizontal: 9, paddingVertical: 5, borderWidth: 1, borderColor: C.muted3 }}>
       <Text style={{ fontFamily: FONT.monoB, fontSize: 10, color: C.muted }}>{label}</Text>
     </AnimatedPressable>
+  );
+}
+
+/** Shows what Jev did: thinking, the latency + confidence, or nothing. */
+function JevBadge({ status }: { status: JevStatus }) {
+  if (status.state === 'idle' || status.state === 'error') return null;
+  const text =
+    status.state === 'thinking'
+      ? '▸ JEV · THINKING…'
+      : status.applied
+        ? `▸ JEV · ${status.ms} MS · ${Math.round(status.confidence * 100)}% SURE`
+        : `▸ JEV · ${status.ms} MS · NOT SURE — PICK THE STAT`;
+  return (
+    <View style={{ alignSelf: 'flex-start', marginTop: 6, borderWidth: 1, borderColor: status.state === 'done' && status.applied ? C.white : C.muted3, paddingHorizontal: 7, paddingVertical: 3, transform: [{ skewX: '-9deg' }] }}>
+      <Text style={{ fontFamily: FONT.monoB, fontSize: 8, letterSpacing: 1, color: status.state === 'done' && status.applied ? C.white : C.muted, transform: [{ skewX: '9deg' }] }}>{text}</Text>
+    </View>
   );
 }

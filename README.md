@@ -22,10 +22,12 @@ Then scan the QR code with Expo Go (iOS: Camera app; Android: the Expo Go scanne
 
 - **Home** — time-slot picker, today's plan (tap a card to complete it, `···` to edit), momentum tiles, evening forecast.
 - **Social Stats** — six stats with animated ring gauges, tier labels, progress meters, weakest-link callout.
-- **Social Links** — bond roster; tap one for a detail sheet with progress, unlock reward, history beats, and *Spend time / Message / Edit*.
-- **Calendar** — July 2026 grid with event dots + exam hatching and a selected-day detail.
+- **Social Links** — bond roster; tap one for a detail sheet with progress, unlock reward, history beats, things to remember, and *Spend time / Message / Edit*.
+- **Calendar** — current-month grid with event dots + exam hatching and a selected-day detail with that day's journal.
 - **Wallet** — balance headline, in/out/rent summary, editable ledger.
 - **Command menu** — the floating **MENU** button opens the full-screen navigation takeover.
+- **Talk agent** — the **TALK** button: say what you'll do or how the day went; Gemini proposes tasks, events, money, bond memories and journal entries for you to apply. Setup in [README-AGENT.md](README-AGENT.md).
+- **Jev auto-fill** — new tasks get their stat and effort picked by [Jev](https://docs.typesafe.ai) as you type, with its latency + confidence shown.
 
 ### Core mechanics (all ported 1:1)
 
@@ -48,7 +50,10 @@ src/
                         ProgressRing, Bar, Chip, BottomSheet, Header, form)
   screens/              Home, Stats, Links, Calendar, Wallet
   sheets/               Task, Bond, Money, LinkDetail editing surfaces
-  overlays/             RankSlam, Toast, CommandMenu, MenuTrigger
+  overlays/             RankSlam, Toast, CommandMenu, MenuTrigger, TalkOverlay
+  agent/                talk agent client: data snapshot, apply, chat state
+functions/              Firebase Cloud Function: the talk agent (Gemini)
+worker/                 Cloudflare Worker: Jev auto-fill (free plan, no card)
 ```
 
 ## Motion & performance

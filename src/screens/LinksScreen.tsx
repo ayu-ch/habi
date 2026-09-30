@@ -1,6 +1,6 @@
 // ─────────────────────────────────────────────────────────────
 // SOCIAL LINKS — the roster of bonds, each a slanted "card" with a
-// striped portrait panel, arcana, rank pips and a progress %.
+// striped portrait panel, rank pips and a progress %.
 // ─────────────────────────────────────────────────────────────
 import React, { useMemo } from 'react';
 import { ScrollView, Text, View } from 'react-native';
@@ -52,10 +52,9 @@ const LinkCard = React.memo(function LinkCard({ l, disp, onOpen }: { l: Link; di
           <Portrait tint={disp.tint} metaColor={disp.tintMeta} />
           <View style={{ flex: 1, paddingHorizontal: 12, paddingTop: 10, paddingBottom: 12, minWidth: 0 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              <View style={{ width: 12, height: 12, backgroundColor: disp.tint, borderWidth: 1, borderColor: C.white, transform: [{ rotate: '45deg' }] }} />
-              <Text style={{ fontFamily: FONT.mono, fontSize: 8, letterSpacing: 1.6, color: C.muted }}>{l.arcana}</Text>
+              <View style={{ width: 10, height: 10, backgroundColor: disp.tint, borderWidth: 1, borderColor: C.white, transform: [{ rotate: '45deg' }] }} />
+              <Text style={{ flex: 1, fontFamily: FONT.anton, fontSize: 17, letterSpacing: 0.4, color: C.white }} numberOfLines={1}>{l.name}</Text>
             </View>
-            <Text style={{ fontFamily: FONT.anton, fontSize: 17, letterSpacing: 0.4, marginTop: 4, color: C.white }}>{l.name}</Text>
             <Text style={{ fontFamily: osw(300), fontSize: 11, color: C.muted, lineHeight: 15 }}>{l.role}</Text>
             <View style={{ flexDirection: 'row', gap: 3, marginTop: 8, alignItems: 'center' }}>
               {disp.pips.map((bg, k) => (
