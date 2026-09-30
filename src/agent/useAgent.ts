@@ -1,7 +1,7 @@
 // ─────────────────────────────────────────────────────────────
 // Talk-agent session state (not persisted — a chat is short-lived).
-// Sends messages to the Worker's /agent (see worker/) with a snapshot of the
-// user's data, and holds the proposals it returns until the user
+// Sends typed or voice messages to the Worker's /agent (see worker/) with a
+// snapshot of the user's data, and holds the proposals it returns until the user
 // applies or dismisses them.
 // ─────────────────────────────────────────────────────────────
 import * as Speech from 'expo-speech';
@@ -11,7 +11,7 @@ import { callWorker, friendlyError } from '../lib/worker';
 import { useStore } from '../store/useStore';
 import { applyProposals } from './apply';
 import { buildState } from './snapshot';
-import type { AgentResponse, ChatItem } from './types';
+import type { AgentResponse, ChatItem, PendingCall } from './types';
 
 const call = (body: object) => callWorker<AgentResponse>('/agent', body, 180_000);
 
@@ -26,44 +26,26 @@ interface AgentState {
   session: string | null;
   /** Outcome of the last reviewed proposals, reported on the next turn. */
   lastSuggestions: string | null;
+  /** Tool calls the model is still owed results for (see worker/src/agent.ts). */
+  pending: PendingCall[];
 
   show: () => void;
   hide: () => void;
   toggleVoice: () => void;
   reset: () => void;
   send: (text: string) => Promise<void>;
+  /** Send a voice recording (base64 m4a) straight to the agent. */
+  sendVoice: (audio: string, seconds: number) => Promise<void>;
   toggle: (item: number, idx: number) => void;
   apply: (item: number) => void;
   dismiss: (item: number) => void;
 }
 
 
-export const useAgent = create<AgentState>()((set, get) => ({
-  open: false,
-  busy: false,
-  error: null,
-  voice: false,
-  items: [],
-  session: null,
-  lastSuggestions: null,
-
-  show: () => set({ open: true }),
-  hide: () => {
-    Speech.stop();
-    set({ open: false });
-  },
-  toggleVoice: () => {
-    if (get().voice) Speech.stop();
-    set((s) => ({ voice: !s.voice }));
-  },
-  reset: () => {
-    Speech.stop();
-    set({ items: [], session: null, lastSuggestions: null, error: null });
-  },
-
-  send: async (text) => {
-    const msg = text.trim();
-    if (!msg || get().busy) return;
+export const useAgent = create<AgentState>()((set, get) => {
+  /** Send one message (typed or voice) and append the reply. */
+  const talk = async (message: { text: string } | { audio: { data: string; mimeType: string } }, bubble: ChatItem) => {
+    if (get().busy) return;
     Speech.stop();
 
     const unreviewed = get().items.some((i) => i.status === 'pending');
@@ -71,11 +53,13 @@ export const useAgent = create<AgentState>()((set, get) => ({
       ? [get().lastSuggestions, 'The user has not reviewed your latest proposals yet.'].filter(Boolean).join('\n')
       : get().lastSuggestions;
 
-    set((s) => ({ busy: true, error: null, items: [...s.items, { role: 'user', text: msg }] }));
+    const at = get().items.length; // index of this message's bubble
+    set((s) => ({ busy: true, error: null, items: [...s.items, bubble] }));
     try {
       const data = await call({
+        ...message,
         session: get().session,
-        text: msg,
+        pending: get().pending,
         state: buildState(useStore.getState()),
         lastSuggestions: lastSuggestions ?? undefined,
       });
@@ -83,9 +67,10 @@ export const useAgent = create<AgentState>()((set, get) => ({
       set((s) => ({
         busy: false,
         session: data.session,
+        pending: data.pending ?? [],
         lastSuggestions: null,
         items: [
-          ...s.items,
+          ...s.items.map((it, i) => (i === at && bubble.voice != null ? { ...it, text: data.heard ?? '' } : it)),
           proposals.length
             ? { role: 'agent', text: data.reply, proposals, picks: proposals.map(() => true), status: 'pending' }
             : { role: 'agent', text: data.reply },
@@ -96,31 +81,66 @@ export const useAgent = create<AgentState>()((set, get) => ({
       reportError(e, 'agent call');
       set({ busy: false, error: friendlyError(e) });
     }
-  },
+  };
 
-  toggle: (item, idx) =>
-    set((s) => ({
-      items: s.items.map((it, i) => (i === item && it.picks ? { ...it, picks: it.picks.map((v, k) => (k === idx ? !v : v)) } : it)),
-    })),
+  return {
+    open: false,
+    busy: false,
+    error: null,
+    voice: false,
+    items: [],
+    session: null,
+    lastSuggestions: null,
+    pending: [],
 
-  apply: (item) => {
-    const it = get().items[item];
-    if (!it?.proposals || it.status !== 'pending') return;
-    const chosen = it.proposals.filter((_, k) => it.picks?.[k]);
-    const skipped = it.proposals.filter((_, k) => !it.picks?.[k]);
-    const report = applyProposals(chosen, skipped);
-    set((s) => ({
-      lastSuggestions: report,
-      items: s.items.map((x, i) => (i === item ? { ...x, status: 'applied' } : x)),
-    }));
-  },
+    show: () => set({ open: true }),
+    hide: () => {
+      Speech.stop();
+      set({ open: false });
+    },
+    toggleVoice: () => {
+      if (get().voice) Speech.stop();
+      set((s) => ({ voice: !s.voice }));
+    },
+    reset: () => {
+      Speech.stop();
+      set({ items: [], session: null, lastSuggestions: null, pending: [], error: null });
+    },
 
-  dismiss: (item) => {
-    const it = get().items[item];
-    if (!it?.proposals || it.status !== 'pending') return;
-    set((s) => ({
-      lastSuggestions: it.proposals!.map((p) => `skipped by user: ${p.name}`).join('\n'),
-      items: s.items.map((x, i) => (i === item ? { ...x, status: 'dismissed' } : x)),
-    }));
-  },
-}));
+    send: async (text) => {
+      const msg = text.trim();
+      if (!msg) return;
+      await talk({ text: msg }, { role: 'user', text: msg });
+    },
+
+    sendVoice: async (audio, seconds) => {
+      await talk({ audio: { data: audio, mimeType: 'audio/m4a' } }, { role: 'user', text: '', voice: seconds });
+    },
+
+    toggle: (item, idx) =>
+      set((s) => ({
+        items: s.items.map((it, i) => (i === item && it.picks ? { ...it, picks: it.picks.map((v, k) => (k === idx ? !v : v)) } : it)),
+      })),
+
+    apply: (item) => {
+      const it = get().items[item];
+      if (!it?.proposals || it.status !== 'pending') return;
+      const chosen = it.proposals.filter((_, k) => it.picks?.[k]);
+      const skipped = it.proposals.filter((_, k) => !it.picks?.[k]);
+      const report = applyProposals(chosen, skipped);
+      set((s) => ({
+        lastSuggestions: report,
+        items: s.items.map((x, i) => (i === item ? { ...x, status: 'applied' } : x)),
+      }));
+    },
+
+    dismiss: (item) => {
+      const it = get().items[item];
+      if (!it?.proposals || it.status !== 'pending') return;
+      set((s) => ({
+        lastSuggestions: it.proposals!.map((p) => `skipped by user: ${p.name}`).join('\n'),
+        items: s.items.map((x, i) => (i === item ? { ...x, status: 'dismissed' } : x)),
+      }));
+    },
+  };
+});

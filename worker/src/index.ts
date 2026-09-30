@@ -5,16 +5,15 @@
 // project.
 //
 //   POST /classify   { title, detail } → Jev task auto-fill
-//   POST /agent      { session, text, state, lastSuggestions } → talk agent (Gemini)
-//   POST /transcribe { audio (base64), mimeType } → speech-to-text for TALK (Gemini)
+//   POST /agent      { session, text | audio, state, lastSuggestions, pending } → talk agent (Gemini)
 //
 // Secrets:  npx wrangler secret put TYPESAFE_API_KEY
 //           npx wrangler secret put GEMINI_API_KEY
 // ─────────────────────────────────────────────────────────────
-import { AgentError, runAgent, type AgentRequest } from './agent';
+import { runAgent, type AgentRequest } from './agent';
+import { AgentError } from './gemini';
 import { verifyIdToken } from './auth';
 import { classifyTask, JevError, MAX_TEXT } from './jev';
-import { transcribe } from './transcribe';
 
 export interface Env {
   FIREBASE_PROJECT_ID: string;
@@ -54,20 +53,9 @@ async function agent(req: Request, env: Env): Promise<Response> {
   }
 }
 
-async function speech(req: Request, env: Env): Promise<Response> {
-  if (!env.GEMINI_API_KEY) return fail(501, 'not-found', 'Gemini key not set on the Worker.');
-  try {
-    return json(await transcribe((await req.json()) as { audio?: unknown; mimeType?: unknown }, env.GEMINI_API_KEY));
-  } catch (e) {
-    if (e instanceof AgentError) return fail(e.status, e.code, e.message);
-    throw e;
-  }
-}
-
 const ROUTES: Record<string, (req: Request, env: Env) => Promise<Response>> = {
   '/classify': classify,
   '/agent': agent,
-  '/transcribe': speech,
 };
 
 export default {

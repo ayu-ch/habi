@@ -1,6 +1,6 @@
 # Talk agent
 
-Tap **TALK** (bottom-left) and say what you're doing or how the day went. Tap **MIC**, talk, and tap it again: your words appear in the message box (built-in speech-to-text), ready to check and SEND. You can also type. The agent answers in a sentence or two and proposes changes as cards. Tick the ones you want and hit **APPLY**. Nothing changes until you apply.
+Tap **TALK** (bottom-left) and say what you're doing or how the day went. Tap **MIC**, talk, and tap it again: it goes straight to the agent, which replies right away. You can also type. The agent answers in a sentence or two and proposes changes as cards. Tick the ones you want and hit **APPLY**. Nothing changes until you apply.
 
 What you can say:
 
@@ -26,7 +26,6 @@ Both features run on one **Cloudflare Worker** (`worker/`, free plan, no card). 
 
 ```
 app ──(Firebase sign-in token)──▶ Worker  POST /agent       ──▶ Gemini   (TALK)
-                                          POST /transcribe  ──▶ Gemini   (MIC speech-to-text)
                                           POST /classify    ──▶ Jev      (task auto-fill)
 ```
 
@@ -44,12 +43,18 @@ app ──(Firebase sign-in token)──▶ Worker  POST /agent       ──▶ 
 
 To change the prompt or tools, edit `worker/src/prompt.ts` / `tools.ts` and run `npx wrangler deploy` in `worker/`. If you change a tool's shape, update `src/agent/types.ts` and `apply.ts` to match.
 
-### MIC (speech-to-text)
+### MIC (voice)
 
 - `src/agent/useVoiceInput.ts` records a short clip (16 kHz mono AAC, up to 90 s) with `expo-audio`, which works in Expo Go.
-- `worker/src/transcribe.ts` sends it to Gemini, which returns only the words spoken. They land in the message box, so you can fix anything before sending.
-- The clip is deleted from the phone after upload and isn't stored by Gemini (`store: false`). It does go to Google, and the free tier's data terms apply.
-- Native iOS speech recognition would need a custom app build (Apple Developer account), so it's not used here.
+- The clip goes straight to `/agent`: Gemini hears the audio itself, so there's no separate transcription step to wait for. A transcript for your chat bubble is made **in parallel** (`worker/src/transcribe.ts`), so it adds no delay.
+- The clip is deleted from the phone after upload. It does go to Google, and the free tier's data terms apply.
+
+### Speed
+
+A message usually costs **one** Gemini call:
+- Voice goes straight to the agent (above).
+- Proposals don't need a second call just to be acknowledged. Their results are owed to the model and sent with your next message (`pending`). The agent only loops when a proposal was invalid and needs fixing.
+- Thinking is set to `low`.
 
 ### Jev task auto-fill
 
@@ -86,5 +91,5 @@ To lock the Worker to just you, put your sign-in email in `ALLOWED_EMAILS` in `w
 ## Limits
 
 - Dates must be in the **current month**, because tasks and events store only a day-of-month. The agent will say so if you ask for something later.
-- MIC transcribes after you stop, not live as you speak. Live transcription would need native speech recognition and a custom app build.
+- MIC sends when you stop, not while you speak. Streaming live audio would need a different setup.
 - A chat lasts until you tap **NEW** or restart the app (and at most a day on Gemini's free tier).

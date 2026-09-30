@@ -20,6 +20,8 @@ export type Proposal = { id: string } & (
 export interface ChatItem {
   role: 'user' | 'agent';
   text: string;
+  /** Set on a voice message: its length in seconds. `text` is the transcript (may arrive late or be empty). */
+  voice?: number;
   proposals?: Proposal[];
   /** Per-proposal toggle (true = will apply). Same order as `proposals`. */
   picks?: boolean[];
@@ -31,4 +33,13 @@ export interface AgentResponse {
   reply: string;
   proposals: Proposal[];
   session: string;
+  /** Tool calls whose results are owed to the model; sent back with the next message. */
+  pending: PendingCall[];
+  /** Transcript of a voice message, for its chat bubble ("" if unavailable). */
+  heard: string;
+}
+
+export interface PendingCall {
+  call_id: string;
+  name: string;
 }

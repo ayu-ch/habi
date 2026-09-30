@@ -1,6 +1,6 @@
 // ─────────────────────────────────────────────────────────────
-// TALK — the full-screen chat with the talk agent. Say (tap MIC — built-in
-// speech-to-text) or type what you'll do or how the day went; the agent
+// TALK — the full-screen chat with the talk agent. Say (tap MIC — the agent
+// hears you directly) or type what you'll do or how the day went; the agent
 // replies and proposes changes as cards you tick and APPLY. Nothing is
 // written until you apply.
 // ─────────────────────────────────────────────────────────────
@@ -34,7 +34,7 @@ function TopButton({ label, on, onPress }: { label: string; on?: boolean; onPres
   );
 }
 
-/** MIC: tap to record, tap again to stop and transcribe into the message box. */
+/** MIC: tap to record, tap again to stop and send it to the agent. */
 function MicButton({ phase, seconds, disabled, onPress }: { phase: VoicePhase; seconds: number; disabled: boolean; onPress: () => void }) {
   const pulse = useSharedValue(1);
   useEffect(() => {
@@ -51,14 +51,14 @@ function MicButton({ phase, seconds, disabled, onPress }: { phase: VoicePhase; s
   return (
     <Pressable
       onPress={onPress}
-      disabled={disabled || phase === 'transcribing'}
+      disabled={disabled || phase === 'reading'}
       accessibilityRole="button"
-      accessibilityLabel={recording ? 'Stop recording and transcribe' : 'Record your voice'}
+      accessibilityLabel={recording ? 'Stop and send' : 'Record your voice'}
       style={{ opacity: disabled ? 0.4 : 1 }}
     >
       <View pointerEvents="none" style={{ position: 'absolute', left: 4, top: 4, right: -4, bottom: -4, backgroundColor: recording ? C.white : C.red, transform: [{ skewX: '-9deg' }] }} />
       <Animated.View style={[{ minWidth: 64, alignItems: 'center', backgroundColor: recording ? C.red : C.ink, borderWidth: 2, borderColor: C.white, paddingHorizontal: 12, paddingVertical: 11, transform: [{ skewX: '-9deg' }] }, recording ? pulseStyle : null]}>
-        {phase === 'transcribing' ? (
+        {phase === 'reading' ? (
           <ActivityIndicator color={C.white} size="small" style={{ height: 22 }} />
         ) : (
           <Text style={{ fontFamily: FONT.anton, fontSize: 15, letterSpacing: 1, color: C.white, transform: [{ skewX: '9deg' }] }}>{label}</Text>
@@ -125,9 +125,15 @@ function Proposals({ item, index }: { item: ChatItem; index: number }) {
 
 function Bubble({ item, index }: { item: ChatItem; index: number }) {
   if (item.role === 'user') {
+    const clock = item.voice != null ? `${Math.floor(item.voice / 60)}:${String(item.voice % 60).padStart(2, '0')}` : '';
     return (
       <View style={{ alignSelf: 'flex-end', maxWidth: '85%', backgroundColor: C.white, paddingHorizontal: 12, paddingVertical: 8, transform: [{ skewX: '-6deg' }] }}>
-        <Text style={{ fontFamily: osw(400), fontSize: 14, lineHeight: 19, color: C.ink, transform: [{ skewX: '6deg' }] }}>{item.text}</Text>
+        <View style={{ transform: [{ skewX: '6deg' }] }}>
+          {item.voice != null ? (
+            <Text style={{ fontFamily: FONT.monoB, fontSize: 8, letterSpacing: 1.2, color: C.red, marginBottom: item.text ? 3 : 0 }}>▸ VOICE · {clock}</Text>
+          ) : null}
+          {item.text ? <Text style={{ fontFamily: osw(400), fontSize: 14, lineHeight: 19, color: C.ink }}>{item.text}</Text> : null}
+        </View>
       </View>
     );
   }
@@ -146,8 +152,8 @@ export function TalkOverlay() {
   const insets = useSafeAreaInsets();
   const scroller = useRef<ScrollView>(null);
   const [draft, setDraft] = useState('');
-  const mic = useVoiceInput((text) => setDraft((d) => (d.trim() ? `${d.trim()} ${text}` : text)));
-  const { items, busy, error, voice, hide, reset, send, toggleVoice } = useAgent();
+  const { items, busy, error, voice, hide, reset, send, sendVoice, toggleVoice } = useAgent();
+  const mic = useVoiceInput(sendVoice);
   const authed = useStore((s) => s.authed);
   const openAuth = useStore((s) => s.openAuth);
 
@@ -201,7 +207,7 @@ export function TalkOverlay() {
                   <Text style={{ fontFamily: osw(300), fontSize: 15, lineHeight: 22, color: C.white }}>
                     Tell me what you're doing — “gym at 6 tomorrow with Ren”, “chem exam Friday 9am”, “spent 800 on lunch”. Or tell me how today went and I'll log it to your bonds and journal.
                   </Text>
-                  <Text style={{ fontFamily: FONT.mono, fontSize: 9, letterSpacing: 1, color: C.muted2 }}>▸ TIP: TAP MIC, TALK, TAP AGAIN — YOUR WORDS LAND IN THE BOX</Text>
+                  <Text style={{ fontFamily: FONT.mono, fontSize: 9, letterSpacing: 1, color: C.muted2 }}>▸ TIP: TAP MIC, TALK, TAP AGAIN — IT REPLIES RIGHT AWAY</Text>
                 </View>
               ) : null}
               {items.map((it, i) => (
@@ -234,7 +240,7 @@ export function TalkOverlay() {
               <TextInput
                 value={draft}
                 onChangeText={setDraft}
-                placeholder={mic.phase === 'recording' ? 'Listening…' : mic.phase === 'transcribing' ? 'Writing down what you said…' : 'Tap MIC and talk, or type…'}
+                placeholder={mic.phase === 'recording' ? 'Listening…' : mic.phase === 'reading' ? 'Sending…' : 'Tap MIC and talk, or type…'}
                 placeholderTextColor={C.muted2}
                 selectionColor={C.red}
                 multiline
