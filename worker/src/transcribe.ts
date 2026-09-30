@@ -3,8 +3,8 @@
 // and sends it here; Gemini returns just the words that were said. The
 // text goes into the message box for the user to check before sending.
 // ─────────────────────────────────────────────────────────────
-import { ApiError, GoogleGenAI } from '@google/genai';
-import { AgentError, MODEL, textOf, type Interaction } from './agent';
+import { GoogleGenAI } from '@google/genai';
+import { AgentError, geminiStatus, MODEL, textOf, type Interaction } from './agent';
 
 /** ~90 s at the app's 32 kbps mono AAC, with headroom. */
 const MAX_BASE64 = 1_000_000;
@@ -31,15 +31,15 @@ export async function transcribe(body: { audio?: unknown; mimeType?: unknown }, 
         { type: 'text', text: INSTRUCTION },
         { type: 'audio', data: audio, mime_type: mimeType },
       ],
-      generation_config: { thinking_level: 'minimal' },
+      // gemini-3.8-flash supports low/medium/high thinking (no 'minimal').
+      generation_config: { thinking_level: 'low' },
     });
   } catch (e) {
-    if (e instanceof ApiError) {
-      console.error('Gemini transcribe error', e.status, e.message);
-      if (e.status === 429) throw new AgentError(429, 'resource-exhausted', 'Busy — try again in a moment.');
-      throw new AgentError(503, 'unavailable', 'Could not transcribe. Try again.');
-    }
-    throw e;
+    const status = geminiStatus(e);
+    if (status === undefined) throw e;
+    console.error('Gemini transcribe error', status, String(e));
+    if (status === 429) throw new AgentError(429, 'resource-exhausted', 'Busy — try again in a moment.');
+    throw new AgentError(503, 'unavailable', 'Could not transcribe. Try again.');
   }
   return { text: textOf(it) };
 }
