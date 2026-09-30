@@ -7,8 +7,10 @@
 // it as a card and applies it only after the user confirms.
 //
 // Built for speed — usually ONE model call per message:
-//  • Voice goes straight to the agent (Gemini understands audio). The
-//    app fetches a transcript for the chat bubble separately (/transcribe).
+//  • Jev routes each message to the fast or the smart model (router.ts).
+//    Voice is transcribed first (fast model, ~1 s) so Jev can read it; the
+//    fast path then gets the transcript, the smart path also hears the
+//    audio. The transcript comes back as `heard` for the chat bubble.
 //  • Valid proposals don't need another model call just to be
 //    acknowledged: their "queued for confirmation" results are returned
 //    as `pending` and delivered with the NEXT message. Only if a call is
@@ -19,7 +21,9 @@
 import { GoogleGenAI } from '@google/genai';
 import { AgentError, checkAudio, fastestThinking, geminiStatus, textOf, type Interaction, type Step } from './gemini';
 import { SYSTEM } from './prompt';
+import { route } from './router';
 import { AppState, check, normalize, resolvePeople, toolName, TOOLS } from './tools';
+import { transcribe } from './transcribe';
 
 const MAX_ROUNDS = 4; // model calls per user message (only >1 when a call needs fixing)
 const MAX_TEXT = 4000;
@@ -51,7 +55,18 @@ const TOOL_DEFS = TOOLS.map((t) => ({ type: 'function' as const, ...t }));
 
 const queued = (p: PendingCall): Step => ({ type: 'function_result', call_id: p.call_id, name: p.name, result: QUEUED });
 
-export async function runAgent(req: AgentRequest, apiKey: string, model: string) {
+export interface AgentKeys {
+  gemini: string;
+  /** Jev (TypeSafe) key; without it every message goes to the smart model. */
+  jev?: string;
+}
+
+export interface AgentModels {
+  fast: string;
+  smart: string;
+}
+
+export async function runAgent(req: AgentRequest, keys: AgentKeys, models: AgentModels) {
   const { session, state, lastSuggestions } = req;
   const text = typeof req.text === 'string' ? req.text.trim() : '';
   const audio = req.audio ? checkAudio(req.audio) : null;
@@ -62,21 +77,34 @@ export async function runAgent(req: AgentRequest, apiKey: string, model: string)
     throw new AgentError(400, 'invalid-argument', 'Missing or oversized app state.');
   }
 
-  const ai = new GoogleGenAI({ apiKey });
+  const ai = new GoogleGenAI({ apiKey: keys.gemini });
   const t0 = Date.now();
   const timings: string[] = []; // logged per request, to see where the time goes
 
+  // Voice → text first, so Jev can route it.
+  const heard = audio ? await transcribe(ai, audio) : '';
+  if (audio) timings.push(`transcript ${Date.now() - t0}ms`);
+  const message = audio ? heard : text;
+
+  const r = await route(message, keys.jev);
+  const model = r.tier === 'fast' ? models.fast : models.smart;
+  timings.push(`route ${r.tier} (${r.reason}${r.confidence != null ? ` ${r.confidence.toFixed(2)}` : ''}${r.ms != null ? ` ${r.ms}ms` : ''})`);
+
+  // The smart model hears the audio itself (transcripts can mishear); the fast
+  // one works from the transcript. No transcript → always send the audio.
+  const withAudio = !!audio && (r.tier === 'smart' || !heard);
   const context = [
     `<app_state>\n${JSON.stringify(state)}\n</app_state>`,
     lastSuggestions ? `<last_suggestions>\n${lastSuggestions}\n</last_suggestions>` : '',
-    audio ? 'The user sent a voice message (attached).' : '',
+    audio && withAudio ? `The user sent a voice message (attached).${heard ? ` Rough transcript: "${heard}"` : ''}` : '',
+    audio && !withAudio ? 'The user spoke this (voice message, transcribed):' : '',
   ].filter(Boolean).join('\n\n');
 
   const userTurn: Step = {
     type: 'user_input',
     content: [
       { type: 'text', text: context },
-      audio ? { type: 'audio', data: audio.data, mime_type: audio.mimeType } : { type: 'text', text },
+      withAudio && audio ? { type: 'audio', data: audio.data, mime_type: audio.mimeType } : { type: 'text', text: message },
     ],
   };
   const owed = (Array.isArray(req.pending) ? req.pending : []).filter((p) => p && typeof p.call_id === 'string');
@@ -189,5 +217,7 @@ export async function runAgent(req: AgentRequest, apiKey: string, model: string)
     proposals,
     session: previous,
     pending,
+    heard,
+    route: { tier: r.tier, model, confidence: r.confidence, ms: r.ms },
   };
 }

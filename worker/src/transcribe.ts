@@ -1,7 +1,6 @@
 // ─────────────────────────────────────────────────────────────
-// Speech-to-text for the chat bubble of a voice message. The agent hears
-// the audio itself; the app calls this separately, at the same time, only
-// so the chat can show what you said — the reply never waits for it.
+// Speech-to-text for voice messages: gives Jev text to route on, the fast
+// model its input, and the chat bubble what you said.
 // ─────────────────────────────────────────────────────────────
 import { GoogleGenAI } from '@google/genai';
 import { fastestThinking, geminiStatus, TRANSCRIBE_MODEL, textOf } from './gemini';
