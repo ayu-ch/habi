@@ -22,72 +22,56 @@ Where recall ends up:
 
 ## How it works
 
+Both features run on one **Cloudflare Worker** (`worker/`, free plan, no card). The Worker holds the API keys as secrets and only answers users signed in to the app's Firebase project.
+
 ```
-app (TALK)  ──  session id + message + snapshot of your data  ──▶  Cloud Function `agent`
-            ◀──  reply + proposals + session id              ──  Gemini (function calling)
+app ──(Firebase sign-in token)──▶ Worker  POST /agent     ──▶ Gemini   (TALK)
+                                          POST /classify  ──▶ Jev      (task auto-fill)
 ```
 
-- `functions/src/index.ts` is a Firebase callable function. It requires sign-in and runs a Gemini (`gemini-3.8-flash`) function-calling loop using the Interactions API. The conversation is stored on Google's side, so the app only keeps a session ID.
-- `functions/src/tools.ts` defines the tools. Every tool is a **proposal**. The server checks it against your data (date in the current month, a real task ID, a known person). Missing fields are filled in and fixed-choice fields (slot, stat, kind, category) are validated. If something's wrong, Gemini gets the error and can fix it or ask you.
+### TALK
+
+- `worker/src/agent.ts` runs a Gemini (`gemini-3.8-flash`) function-calling loop using the Interactions API. The conversation is stored on Google's side, so the app only keeps a session ID.
+- `worker/src/tools.ts` defines the tools. Every tool is a **proposal**. The Worker checks it against your data (date in the current month, a real task ID, a known person), fills in missing fields and validates fixed choices (slot, stat, kind, category). If something's wrong, Gemini gets the error and can fix it or ask you.
 - `src/agent/` is the app side:
   - `snapshot.ts` builds the data sent each turn.
   - `apply.ts` turns applied cards into store writes.
   - `useAgent.ts` holds chat state.
   - `src/overlays/TalkOverlay.tsx` is the UI.
-- Your Gemini API key lives only in Firebase Secret Manager. It never ships in the app.
-- Privacy: each message sends a compact snapshot to your function and then to Google. The snapshot covers this month's tasks and events, your bonds with notes and last 3 beats, the last 15 wallet entries, and 14 days of journal.
+- Privacy: each message sends a compact snapshot to the Worker and then to Google. The snapshot covers this month's tasks and events, your bonds with notes and last 3 beats, the last 15 wallet entries, and 14 days of journal.
 - Free tier vs paid: stored chats last **1 day** on Gemini's free tier and 55 days on paid; an expired chat just asks you to tap **NEW**. Check Google's [Gemini API terms](https://ai.google.dev/gemini-api/terms) for how free-tier data may be used; this snapshot includes notes about people in your life.
 
-## One-time setup
+To change the prompt or tools, edit `worker/src/prompt.ts` / `tools.ts` and run `npx wrangler deploy` in `worker/`. If you change a tool's shape, update `src/agent/types.ts` and `apply.ts` to match.
 
-Cloud Functions need the Firebase **Blaze** (pay-as-you-go) plan. It has a free tier, and a personal app like this costs cents at most on the Firebase side. Gemini usage is billed (or free-tier limited) on your Google AI Studio key; Jev on your TypeSafe account.
+### Jev task auto-fill
 
-1. Firebase console → your project → **Upgrade** to Blaze.
-2. Install the CLI and log in:
-   ```bash
-   npm i -g firebase-tools
-   firebase login
-   firebase use --add            # pick the project from your .env (EXPO_PUBLIC_FIREBASE_PROJECT_ID)
-   ```
-3. Store your API keys as secrets (each command prompts for the value):
-   ```bash
-   firebase functions:secrets:set GEMINI_API_KEY      # from https://aistudio.google.com/apikey
-   ```
-4. Deploy:
-   ```bash
-   cd functions && npm install && cd ..
-   firebase deploy --only functions
-   ```
-5. In the app, sign in (MENU → SIGN IN) and tap **TALK**.
-
-To iterate on the prompt or tools, edit `functions/src/prompt.ts` / `tools.ts` and redeploy. If you change a tool's shape, update `src/agent/types.ts` and `apply.ts` to match.
-
-## Jev task auto-fill
-
-When you type a **new task's** title, [Jev](https://docs.typesafe.ai) (TypeSafe's System One model) picks the **stat** it feeds (a Choice) and the **effort** (a Score). The badge under the title shows Jev's latency and confidence, e.g. `⚡ JEV · 142 MS · 91% SURE`.
+When you type a **new task's** title, [Jev](https://docs.typesafe.ai) (TypeSafe's System One model) picks the **stat** it feeds (a Choice) and the **effort** (a Score). The badge under the title shows Jev's latency and confidence, e.g. `▸ JEV · 142 MS · 91% SURE`.
 
 - Answers below the confidence bar aren't applied. You'll see "NOT SURE — PICK THE STAT". Thresholds: `MIN_CONFIDENCE` in `src/jev/useJevAutofill.ts`.
 - Anything you set by hand is never overwritten.
 - People named in the title (e.g. "coffee with Ren") are attached by plain name matching, not by Jev.
-- Code: `worker/src/jev.ts` (served at `/classify` by a Cloudflare Worker) and `src/jev/`.
-- The Worker only answers users signed in to the app's Firebase project. To lock it to just you, put your sign-in email in `ALLOWED_EMAILS` in `worker/wrangler.jsonc` and redeploy.
+- Code: `worker/src/jev.ts` and `src/jev/`.
 - Jev bills input tokens only (about $0.042 per million), so a call on every typing pause costs almost nothing.
 
-### Setup (free, no card)
+## Setup (free, no card)
 
-Jev runs on a Cloudflare Worker (free plan) so the key never ships in the app.
-
-1. Make a free account at <https://dash.cloudflare.com/sign-up>.
-2. From the repo:
+1. Make a free Cloudflare account at <https://dash.cloudflare.com/sign-up>.
+2. Get the keys:
+   - **Gemini:** <https://aistudio.google.com/apikey> → Create API key. Keep it on the free tier by putting it in a project with no billing.
+   - **Jev:** your TypeSafe console.
+3. From the repo (paste each key only when the prompt asks for the value):
    ```bash
    cd worker
    npm install
-   npx wrangler login                       # opens a browser
-   npx wrangler deploy                      # prints https://habi.<you>.workers.dev
-   npx wrangler secret put TYPESAFE_API_KEY # paste your Jev key at the prompt
+   npx wrangler login                        # opens a browser
+   npx wrangler deploy                       # prints https://habi.<you>.workers.dev
+   npx wrangler secret put GEMINI_API_KEY
+   npx wrangler secret put TYPESAFE_API_KEY
    ```
-3. In the app's `.env`, set `EXPO_PUBLIC_WORKER_URL=` to the URL `deploy` printed, then restart with `npx expo start -c`.
-4. Sign in to the app (MENU → SIGN IN). Jev only runs for signed-in users.
+4. In the app's `.env`, set `EXPO_PUBLIC_WORKER_URL=` to the URL `deploy` printed, then restart with `npx expo start -c`.
+5. Sign in to the app (MENU → SIGN IN).
+
+To lock the Worker to just you, put your sign-in email in `ALLOWED_EMAILS` in `worker/wrangler.jsonc` and redeploy.
 
 `worker/` pins Wrangler 4.86 because newer versions need Node 22.
 

@@ -1,20 +1,19 @@
 // ─────────────────────────────────────────────────────────────
 // Talk-agent session state (not persisted — a chat is short-lived).
-// Sends messages to the `agent` Cloud Function with a snapshot of the
+// Sends messages to the Worker's /agent (see worker/) with a snapshot of the
 // user's data, and holds the proposals it returns until the user
 // applies or dismisses them.
 // ─────────────────────────────────────────────────────────────
 import * as Speech from 'expo-speech';
-import { httpsCallable } from 'firebase/functions';
 import { create } from 'zustand';
-import { functions } from '../firebase';
 import { reportError } from '../lib/report';
+import { callWorker } from '../lib/worker';
 import { useStore } from '../store/useStore';
 import { applyProposals } from './apply';
 import { buildState } from './snapshot';
 import type { AgentResponse, ChatItem } from './types';
 
-const call = httpsCallable<object, AgentResponse>(functions, 'agent', { timeout: 180_000 });
+const call = (body: object) => callWorker<AgentResponse>('/agent', body, 180_000);
 
 interface AgentState {
   open: boolean;
@@ -43,7 +42,7 @@ const friendly = (e: unknown): string => {
   if (code.endsWith('unauthenticated')) return 'Sign in to talk.';
   if (code.endsWith('failed-precondition')) return 'This chat expired — tap NEW to start another.';
   if (code.endsWith('resource-exhausted')) return 'Busy right now — try again in a moment.';
-  if (code.endsWith('not-found')) return 'The agent isn’t deployed yet (see README-AGENT.md).';
+  if (code.endsWith('not-found')) return 'The agent isn’t set up yet — the Worker needs a Gemini key (see README-AGENT.md).';
   if (code.endsWith('unavailable') || code.endsWith('deadline-exceeded')) return 'Couldn’t reach the agent. Check your connection.';
   return 'Something went wrong. Try again.';
 };
@@ -83,7 +82,7 @@ export const useAgent = create<AgentState>()((set, get) => ({
 
     set((s) => ({ busy: true, error: null, items: [...s.items, { role: 'user', text: msg }] }));
     try {
-      const { data } = await call({
+      const data = await call({
         session: get().session,
         text: msg,
         state: buildState(useStore.getState()),
