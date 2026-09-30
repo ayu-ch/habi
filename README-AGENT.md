@@ -48,15 +48,23 @@ To change the prompt or tools, edit `worker/src/prompt.ts` / `tools.ts` and run 
 ### MIC (voice)
 
 - `src/agent/useVoiceInput.ts` records a short clip (16 kHz mono AAC, up to 90 s) with `expo-audio`, which works in Expo Go.
-- The clip goes straight to `/agent`: Gemini hears the audio itself, so there's no separate transcription step to wait for. A transcript for your chat bubble is made **in parallel** (`worker/src/transcribe.ts`), so it adds no delay.
+- The Worker transcribes it first with the fast model (~1 s, `worker/src/transcribe.ts`), so Jev can route it and the chat bubble can show what you said.
 - The clip is deleted from the phone after upload. It does go to Google, and the free tier's data terms apply.
 
-### Speed
+### Jev routing (speed without the mistakes)
 
-A message usually costs **one** Gemini call:
-- Voice goes straight to the agent (above).
-- Proposals don't need a second call just to be acknowledged. Their results are owed to the model and sent with your next message (`pending`). The agent only loops when a proposal was invalid and needs fixing.
-- Thinking is set to `low`.
+Every TALK message goes to Jev first (`worker/src/router.ts`, ~0.2 s):
+
+| Jev says | Model | Typical reply |
+|---|---|---|
+| **fast**: one or two concrete changes, a quick correction | `FAST_MODEL` (gemini-3.5-flash-lite) | ~3–4 s |
+| **smart**: planning, daily recall, debrief, many changes, vague requests | `SMART_MODEL` (gemini-3.8-flash) | ~6 s |
+
+- If Jev is under 40% confident, or errors, the message goes to the smart model.
+- For voice, the fast model works from the transcript; the smart model also hears the audio.
+- Each reply shows the decision, e.g. `▸ JEV → FAST · 190 MS`.
+- Proposals usually cost one model call: their acknowledgements are sent with your next message (`pending`), and the agent only loops to fix invalid calls.
+- Change the models in `worker/wrangler.jsonc` and redeploy.
 
 ### Jev task auto-fill
 
