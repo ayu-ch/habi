@@ -7,7 +7,7 @@
 import * as Speech from 'expo-speech';
 import { create } from 'zustand';
 import { reportError } from '../lib/report';
-import { callWorker } from '../lib/worker';
+import { callWorker, friendlyError } from '../lib/worker';
 import { useStore } from '../store/useStore';
 import { applyProposals } from './apply';
 import { buildState } from './snapshot';
@@ -37,15 +37,6 @@ interface AgentState {
   dismiss: (item: number) => void;
 }
 
-const friendly = (e: unknown): string => {
-  const code = (e as { code?: string })?.code ?? '';
-  if (code.endsWith('unauthenticated')) return 'Sign in to talk.';
-  if (code.endsWith('failed-precondition')) return 'This chat expired — tap NEW to start another.';
-  if (code.endsWith('resource-exhausted')) return 'Busy right now — try again in a moment.';
-  if (code.endsWith('not-found')) return 'The agent isn’t set up yet — the Worker needs a Gemini key (see README-AGENT.md).';
-  if (code.endsWith('unavailable') || code.endsWith('deadline-exceeded')) return 'Couldn’t reach the agent. Check your connection.';
-  return 'Something went wrong. Try again.';
-};
 
 export const useAgent = create<AgentState>()((set, get) => ({
   open: false,
@@ -103,7 +94,7 @@ export const useAgent = create<AgentState>()((set, get) => ({
       if (get().voice) Speech.speak(data.reply);
     } catch (e) {
       reportError(e, 'agent call');
-      set({ busy: false, error: friendly(e) });
+      set({ busy: false, error: friendlyError(e) });
     }
   },
 

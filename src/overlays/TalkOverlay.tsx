@@ -1,15 +1,17 @@
 // ─────────────────────────────────────────────────────────────
-// TALK — the full-screen chat with the talk agent. Say (or dictate via
-// the keyboard mic) what you'll do or how the day went; the agent
+// TALK — the full-screen chat with the talk agent. Say (tap MIC — built-in
+// speech-to-text) or type what you'll do or how the day went; the agent
 // replies and proposes changes as cards you tick and APPLY. Nothing is
 // written until you apply.
 // ─────────────────────────────────────────────────────────────
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import Animated, { cancelAnimation, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { firebaseReady } from '../firebaseConfig';
 import { describe } from '../agent/apply';
 import { useAgent } from '../agent/useAgent';
+import { useVoiceInput, type VoicePhase } from '../agent/useVoiceInput';
 import type { ChatItem } from '../agent/types';
 import { useStore } from '../store/useStore';
 import { C, FONT, osw } from '../theme';
@@ -28,6 +30,40 @@ function TopButton({ label, on, onPress }: { label: string; on?: boolean; onPres
   return (
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} style={{ borderWidth: 2, borderColor: on ? C.white : C.muted3, backgroundColor: on ? C.red : 'transparent', paddingHorizontal: 9, paddingVertical: 6, transform: [{ skewX: '-9deg' }] }}>
       <Text style={{ fontFamily: FONT.monoB, fontSize: 9, letterSpacing: 1, color: on ? C.white : C.muted, transform: [{ skewX: '9deg' }] }}>{label}</Text>
+    </Pressable>
+  );
+}
+
+/** MIC: tap to record, tap again to stop and transcribe into the message box. */
+function MicButton({ phase, seconds, disabled, onPress }: { phase: VoicePhase; seconds: number; disabled: boolean; onPress: () => void }) {
+  const pulse = useSharedValue(1);
+  useEffect(() => {
+    if (phase === 'recording') pulse.value = withRepeat(withTiming(0.55, { duration: 600 }), -1, true);
+    else {
+      cancelAnimation(pulse);
+      pulse.value = 1;
+    }
+  }, [phase, pulse]);
+  const pulseStyle = useAnimatedStyle(() => ({ opacity: pulse.value }));
+
+  const recording = phase === 'recording';
+  const label = recording ? `■ ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}` : 'MIC';
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled || phase === 'transcribing'}
+      accessibilityRole="button"
+      accessibilityLabel={recording ? 'Stop recording and transcribe' : 'Record your voice'}
+      style={{ opacity: disabled ? 0.4 : 1 }}
+    >
+      <View pointerEvents="none" style={{ position: 'absolute', left: 4, top: 4, right: -4, bottom: -4, backgroundColor: recording ? C.white : C.red, transform: [{ skewX: '-9deg' }] }} />
+      <Animated.View style={[{ minWidth: 64, alignItems: 'center', backgroundColor: recording ? C.red : C.ink, borderWidth: 2, borderColor: C.white, paddingHorizontal: 12, paddingVertical: 11, transform: [{ skewX: '-9deg' }] }, recording ? pulseStyle : null]}>
+        {phase === 'transcribing' ? (
+          <ActivityIndicator color={C.white} size="small" style={{ height: 22 }} />
+        ) : (
+          <Text style={{ fontFamily: FONT.anton, fontSize: 15, letterSpacing: 1, color: C.white, transform: [{ skewX: '9deg' }] }}>{label}</Text>
+        )}
+      </Animated.View>
     </Pressable>
   );
 }
@@ -110,6 +146,7 @@ export function TalkOverlay() {
   const insets = useSafeAreaInsets();
   const scroller = useRef<ScrollView>(null);
   const [draft, setDraft] = useState('');
+  const mic = useVoiceInput((text) => setDraft((d) => (d.trim() ? `${d.trim()} ${text}` : text)));
   const { items, busy, error, voice, hide, reset, send, toggleVoice } = useAgent();
   const authed = useStore((s) => s.authed);
   const openAuth = useStore((s) => s.openAuth);
@@ -164,7 +201,7 @@ export function TalkOverlay() {
                   <Text style={{ fontFamily: osw(300), fontSize: 15, lineHeight: 22, color: C.white }}>
                     Tell me what you're doing — “gym at 6 tomorrow with Ren”, “chem exam Friday 9am”, “spent 800 on lunch”. Or tell me how today went and I'll log it to your bonds and journal.
                   </Text>
-                  <Text style={{ fontFamily: FONT.mono, fontSize: 9, letterSpacing: 1, color: C.muted2 }}>▸ TIP: USE THE MIC ON YOUR KEYBOARD TO TALK</Text>
+                  <Text style={{ fontFamily: FONT.mono, fontSize: 9, letterSpacing: 1, color: C.muted2 }}>▸ TIP: TAP MIC, TALK, TAP AGAIN — YOUR WORDS LAND IN THE BOX</Text>
                 </View>
               ) : null}
               {items.map((it, i) => (
@@ -191,18 +228,20 @@ export function TalkOverlay() {
             </ScrollView>
 
             {/* composer */}
+            {mic.error ? <Text style={{ fontFamily: FONT.mono, fontSize: 10, letterSpacing: 0.6, color: C.red, paddingHorizontal: 16, paddingBottom: 6 }}>▸ {mic.error}</Text> : null}
             <View style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-end', paddingHorizontal: 16, paddingTop: 4, paddingBottom: insets.bottom + 12 }}>
+              <MicButton phase={mic.phase} seconds={mic.seconds} disabled={busy} onPress={mic.toggle} />
               <TextInput
                 value={draft}
                 onChangeText={setDraft}
-                placeholder="Type, or tap the mic on your keyboard…"
+                placeholder={mic.phase === 'recording' ? 'Listening…' : mic.phase === 'transcribing' ? 'Writing down what you said…' : 'Tap MIC and talk, or type…'}
                 placeholderTextColor={C.muted2}
                 selectionColor={C.red}
                 multiline
                 maxLength={4000}
                 style={{ flex: 1, maxHeight: 110, backgroundColor: C.card, borderWidth: 2, borderColor: C.white, color: C.white, fontFamily: osw(400), fontSize: 15, paddingHorizontal: 11, paddingTop: 10, paddingBottom: 10 }}
               />
-              <Pressable onPress={() => submit(draft)} disabled={busy || !draft.trim()} accessibilityRole="button" accessibilityLabel="Send" style={{ opacity: busy || !draft.trim() ? 0.4 : 1 }}>
+              <Pressable onPress={() => submit(draft)} disabled={busy || mic.phase !== 'idle' || !draft.trim()} accessibilityRole="button" accessibilityLabel="Send" style={{ opacity: busy || mic.phase !== 'idle' || !draft.trim() ? 0.4 : 1 }}>
                 <View style={{ backgroundColor: C.red, borderWidth: 2, borderColor: C.white, paddingHorizontal: 14, paddingVertical: 11, transform: [{ skewX: '-9deg' }] }}>
                   <Text style={{ fontFamily: FONT.anton, fontSize: 15, letterSpacing: 1, color: C.white, transform: [{ skewX: '9deg' }] }}>SEND</Text>
                 </View>

@@ -14,7 +14,7 @@ import { ApiError, GoogleGenAI } from '@google/genai';
 import { SYSTEM } from './prompt';
 import { AppState, check, normalize, TOOLS } from './tools';
 
-const MODEL = 'gemini-3.8-flash';
+export const MODEL = 'gemini-3.8-flash';
 const MAX_ROUNDS = 6; // model calls per user message
 const MAX_TEXT = 4000;
 const MAX_STATE = 80_000; // bytes of JSON
@@ -40,13 +40,13 @@ export class AgentError extends Error {
 }
 
 // `create` is overloaded; drop the streaming variant to get the plain interaction.
-type Interaction = Exclude<Awaited<ReturnType<GoogleGenAI['interactions']['create']>>, AsyncIterable<unknown>>;
+export type Interaction = Exclude<Awaited<ReturnType<GoogleGenAI['interactions']['create']>>, AsyncIterable<unknown>>;
 type Step = NonNullable<Interaction['steps']>[number];
 
 const TOOL_DEFS = TOOLS.map((t) => ({ type: 'function' as const, ...t }));
 
 /** Text the model wrote in this interaction. */
-function textOf(it: Interaction): string {
+export function textOf(it: Interaction): string {
   const parts: string[] = [];
   for (const step of it.steps ?? []) {
     if (step.type !== 'model_output') continue;
