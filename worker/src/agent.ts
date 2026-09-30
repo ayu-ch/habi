@@ -32,6 +32,16 @@ export interface Proposal {
   input: Record<string, unknown>;
 }
 
+/**
+ * HTTP status of a Gemini SDK error, if it is one. The Interactions API throws
+ * its own (unexported) error classes, so check for a numeric `status` too.
+ */
+export function geminiStatus(e: unknown): number | undefined {
+  if (e instanceof ApiError) return e.status;
+  const status = (e as { status?: unknown } | null)?.status;
+  return typeof status === 'number' ? status : undefined;
+}
+
 /** Thrown with an HTTP status + code the Worker passes on to the app. */
 export class AgentError extends Error {
   constructor(public status: number, public code: string, message: string) {
@@ -95,17 +105,16 @@ export async function runAgent(req: AgentRequest, apiKey: string) {
         },
       });
     } catch (e) {
-      if (e instanceof ApiError) {
-        console.error('Gemini API error', e.status, e.message);
-        if (e.status === 429) throw new AgentError(429, 'resource-exhausted', 'Busy — try again in a moment.');
-        if ((e.status === 404 || e.status === 400) && previous && round === 0) {
-          // Stored interactions expire (1 day on the free tier) — start over.
-          throw new AgentError(409, 'failed-precondition', 'This chat expired — start a new one.');
-        }
-        if (e.status === 401 || e.status === 403) throw new AgentError(500, 'internal', 'Agent is misconfigured.');
-        throw new AgentError(503, 'unavailable', 'The agent had a problem. Try again.');
+      const status = geminiStatus(e);
+      if (status === undefined) throw e;
+      console.error('Gemini API error', status, String(e));
+      if (status === 429) throw new AgentError(429, 'resource-exhausted', 'Busy — try again in a moment.');
+      if ((status === 404 || status === 400) && previous && round === 0) {
+        // Stored interactions expire (1 day on the free tier) — start over.
+        throw new AgentError(409, 'failed-precondition', 'This chat expired — start a new one.');
       }
-      throw e;
+      if (status === 401 || status === 403) throw new AgentError(500, 'internal', 'Agent is misconfigured.');
+      throw new AgentError(503, 'unavailable', 'The agent had a problem. Try again.');
     }
     previous = it.id;
 
