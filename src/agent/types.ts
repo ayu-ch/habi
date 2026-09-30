@@ -35,8 +35,6 @@ export interface AgentResponse {
   session: string;
   /** Tool calls whose results are owed to the model; sent back with the next message. */
   pending: PendingCall[];
-  /** Transcript of a voice message, for its chat bubble ("" if unavailable). */
-  heard: string;
 }
 
 export interface PendingCall {
