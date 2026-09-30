@@ -2,28 +2,44 @@
 // The talk agent, on Gemini (Interactions API).
 //
 // The app sends its session id (the previous interaction), the new
-// message and a compact snapshot of its data. We run a function-calling
-// loop in which every tool call is a proposal (see tools.ts): valid calls
-// are collected and acknowledged as "queued for confirmation", invalid
-// ones are returned to the model as errors so it can correct itself. The
-// app gets back the reply text, the proposals, and the new session id.
+// message — typed text or a voice recording — and a compact snapshot of
+// its data. Every tool call is a proposal (see tools.ts): the app shows
+// it as a card and applies it only after the user confirms.
+//
+// Built for speed — usually ONE model call per message:
+//  • Voice goes straight to the agent (Gemini understands audio), with a
+//    transcript for the chat bubble made in parallel.
+//  • Valid proposals don't need another model call just to be
+//    acknowledged: their "queued for confirmation" results are returned
+//    as `pending` and delivered with the NEXT message. Only if a call is
+//    invalid do we loop, so the model can fix it in the same turn.
 // Conversation history lives on Google's side (store=true), so the app
-// only keeps that id.
+// only keeps the session id (and the pending call ids).
 // ─────────────────────────────────────────────────────────────
-import { ApiError, GoogleGenAI } from '@google/genai';
+import { GoogleGenAI } from '@google/genai';
+import { AgentError, checkAudio, geminiStatus, MODEL, textOf, type Interaction, type Step } from './gemini';
 import { SYSTEM } from './prompt';
 import { AppState, check, normalize, TOOLS } from './tools';
+import { transcribe } from './transcribe';
 
-export const MODEL = 'gemini-3.8-flash';
-const MAX_ROUNDS = 6; // model calls per user message
+const MAX_ROUNDS = 4; // model calls per user message (only >1 when a call needs fixing)
 const MAX_TEXT = 4000;
 const MAX_STATE = 80_000; // bytes of JSON
+const QUEUED = 'Queued for the user to confirm.';
+
+/** A function call from the previous turn whose result is still owed to the model. */
+interface PendingCall {
+  call_id: string;
+  name: string;
+}
 
 export interface AgentRequest {
   session?: string | null;
   text?: unknown;
+  audio?: { data?: unknown; mimeType?: unknown };
   state?: AppState;
   lastSuggestions?: string;
+  pending?: PendingCall[];
 }
 
 export interface Proposal {
@@ -32,42 +48,15 @@ export interface Proposal {
   input: Record<string, unknown>;
 }
 
-/**
- * HTTP status of a Gemini SDK error, if it is one. The Interactions API throws
- * its own (unexported) error classes, so check for a numeric `status` too.
- */
-export function geminiStatus(e: unknown): number | undefined {
-  if (e instanceof ApiError) return e.status;
-  const status = (e as { status?: unknown } | null)?.status;
-  return typeof status === 'number' ? status : undefined;
-}
-
-/** Thrown with an HTTP status + code the Worker passes on to the app. */
-export class AgentError extends Error {
-  constructor(public status: number, public code: string, message: string) {
-    super(message);
-  }
-}
-
-// `create` is overloaded; drop the streaming variant to get the plain interaction.
-export type Interaction = Exclude<Awaited<ReturnType<GoogleGenAI['interactions']['create']>>, AsyncIterable<unknown>>;
-type Step = NonNullable<Interaction['steps']>[number];
-
 const TOOL_DEFS = TOOLS.map((t) => ({ type: 'function' as const, ...t }));
 
-/** Text the model wrote in this interaction. */
-export function textOf(it: Interaction): string {
-  const parts: string[] = [];
-  for (const step of it.steps ?? []) {
-    if (step.type !== 'model_output') continue;
-    for (const c of step.content ?? []) if (c.type === 'text' && c.text.trim()) parts.push(c.text.trim());
-  }
-  return parts.join('\n\n') || it.output_text?.trim() || '';
-}
+const queued = (p: PendingCall): Step => ({ type: 'function_result', call_id: p.call_id, name: p.name, result: QUEUED });
 
 export async function runAgent(req: AgentRequest, apiKey: string) {
-  const { session, text, state, lastSuggestions } = req;
-  if (typeof text !== 'string' || !text.trim() || text.length > MAX_TEXT) {
+  const { session, state, lastSuggestions } = req;
+  const text = typeof req.text === 'string' ? req.text.trim() : '';
+  const audio = req.audio ? checkAudio(req.audio) : null;
+  if (!audio && (!text || text.length > MAX_TEXT)) {
     throw new AgentError(400, 'invalid-argument', 'Message is empty or too long.');
   }
   if (!state || typeof state.today !== 'string' || JSON.stringify(state).length > MAX_STATE) {
@@ -75,39 +64,63 @@ export async function runAgent(req: AgentRequest, apiKey: string) {
   }
 
   const ai = new GoogleGenAI({ apiKey });
+  // Transcript for the chat bubble, in parallel with the agent.
+  const heard = audio ? transcribe(ai, audio) : Promise.resolve('');
 
-  const turn = [
+  const context = [
     `<app_state>\n${JSON.stringify(state)}\n</app_state>`,
     lastSuggestions ? `<last_suggestions>\n${lastSuggestions}\n</last_suggestions>` : '',
-    text,
+    audio ? 'The user sent a voice message (attached).' : '',
   ].filter(Boolean).join('\n\n');
 
-  let input: string | Step[] = turn;
+  const userTurn: Step = {
+    type: 'user_input',
+    content: [
+      { type: 'text', text: context },
+      audio ? { type: 'audio', data: audio.data, mime_type: audio.mimeType } : { type: 'text', text },
+    ],
+  };
+  const owed = (Array.isArray(req.pending) ? req.pending : []).filter((p) => p && typeof p.call_id === 'string');
+
+  let input: Step[] = [...owed.map(queued), userTurn];
   let previous = typeof session === 'string' && session ? session : undefined;
   const proposals: Proposal[] = [];
   const newBonds = new Set<string>();
   const replyParts: string[] = [];
+  let pending: PendingCall[] = [];
 
-  for (let round = 0; round < MAX_ROUNDS; round++) {
-    let it: Interaction;
+  const create = (steps: Step[], toolChoice: 'auto' | 'none') =>
+    // Tools and system instruction are per-interaction, so they're sent every time.
+    ai.interactions.create({
+      model: MODEL,
+      system_instruction: SYSTEM,
+      tools: TOOL_DEFS,
+      input: steps,
+      previous_interaction_id: previous,
+      generation_config: { thinking_level: 'low', tool_choice: toolChoice },
+    });
+
+  /** One model call for `round`, mapping SDK errors to AgentErrors. */
+  const step = async (round: number): Promise<Interaction> => {
+    const toolChoice = round === MAX_ROUNDS - 1 ? 'none' : 'auto';
     try {
-      // Tools and system instruction are per-interaction, so they're sent every time.
-      it = await ai.interactions.create({
-        model: MODEL,
-        system_instruction: SYSTEM,
-        tools: TOOL_DEFS,
-        input,
-        previous_interaction_id: previous,
-        generation_config: {
-          thinking_level: 'medium',
-          // Last round: answer in words instead of calling more tools.
-          tool_choice: round === MAX_ROUNDS - 1 ? 'none' : 'auto',
-        },
-      });
+      return await create(input, toolChoice);
     } catch (e) {
-      const status = geminiStatus(e);
-      if (status === undefined) throw e;
-      console.error('Gemini API error', status, String(e));
+      let err = e;
+      if (geminiStatus(e) === 400 && round === 0 && owed.length) {
+        // Fallback if owed results + a new message can't share one call:
+        // settle the owed results first, then send the message.
+        console.warn('Owed results rejected with the message; sending them separately');
+        try {
+          previous = (await create(owed.map(queued), 'none')).id;
+          return await create([userTurn], toolChoice);
+        } catch (e2) {
+          err = e2;
+        }
+      }
+      const status = geminiStatus(err);
+      if (status === undefined) throw err;
+      console.error('Gemini API error', status, String(err));
       if (status === 429) throw new AgentError(429, 'resource-exhausted', 'Busy — try again in a moment.');
       if ((status === 404 || status === 400) && previous && round === 0) {
         // Stored interactions expire (1 day on the free tier) — start over.
@@ -116,6 +129,10 @@ export async function runAgent(req: AgentRequest, apiKey: string) {
       if (status === 401 || status === 403) throw new AgentError(500, 'internal', 'Agent is misconfigured.');
       throw new AgentError(503, 'unavailable', 'The agent had a problem. Try again.');
     }
+  };
+
+  for (let round = 0; round < MAX_ROUNDS; round++) {
+    const it = await step(round);
     previous = it.id;
 
     if (it.status === 'failed' || it.status === 'cancelled') {
@@ -129,19 +146,35 @@ export async function runAgent(req: AgentRequest, apiKey: string) {
     const calls = (it.steps ?? []).filter((s): s is Extract<Step, { type: 'function_call' }> => s.type === 'function_call');
     if (!calls.length) break;
 
-    input = calls.map((c): Step => {
+    const results: Step[] = [];
+    let anyInvalid = false;
+    for (const c of calls) {
       const args = normalize(c.name, c.arguments ?? {});
       const err = check(c.name, args, state, newBonds);
-      if (err) return { type: 'function_result', call_id: c.id, name: c.name, is_error: true, result: err };
+      if (err) {
+        anyInvalid = true;
+        results.push({ type: 'function_result', call_id: c.id, name: c.name, is_error: true, result: err });
+        continue;
+      }
       if (c.name === 'add_bond') newBonds.add(String(args.name).toLowerCase());
       proposals.push({ id: c.id, name: c.name, input: args });
-      return { type: 'function_result', call_id: c.id, name: c.name, result: 'Queued for the user to confirm.' };
-    });
+      results.push(queued({ call_id: c.id, name: c.name }));
+    }
+
+    if (!anyInvalid) {
+      // Nothing to fix: owe these results to the next message instead of
+      // spending a model call on an acknowledgement now.
+      pending = calls.map((c) => ({ call_id: c.id, name: c.name }));
+      break;
+    }
+    input = results; // let the model correct the bad calls
   }
 
   return {
     reply: replyParts.join('\n\n') || (proposals.length ? 'Here’s what I’ve got — confirm below.' : '…'),
     proposals,
     session: previous,
+    pending,
+    heard: await heard,
   };
 }

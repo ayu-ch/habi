@@ -1,8 +1,8 @@
 // ─────────────────────────────────────────────────────────────
-// Built-in speech-to-text for TALK. Tap to record, tap again to stop;
-// the clip goes to the Worker's /transcribe (Gemini) and the words come
-// back into the message box for you to check before sending. The
-// recording is deleted from the phone once it's been read.
+// Voice input for TALK. Tap to record, tap again to stop: the clip is
+// sent straight to the agent (Gemini hears it directly — no separate
+// transcription step). The recording is deleted from the phone once it's
+// been read.
 // ─────────────────────────────────────────────────────────────
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -14,18 +14,18 @@ import {
 } from 'expo-audio';
 import { File } from 'expo-file-system';
 import { reportError } from '../lib/report';
-import { callWorker, friendlyError } from '../lib/worker';
 
 // Speech doesn't need music quality: 16 kHz mono AAC keeps uploads small.
 const OPTIONS = { ...RecordingPresets.HIGH_QUALITY, sampleRate: 16_000, numberOfChannels: 1, bitRate: 32_000 };
 export const MAX_SECONDS = 90;
 
-export type VoicePhase = 'idle' | 'recording' | 'transcribing';
+export type VoicePhase = 'idle' | 'recording' | 'reading';
 
-export function useVoiceInput(onText: (text: string) => void) {
+/** @param onAudio receives the recording as base64 m4a, plus its length in seconds. */
+export function useVoiceInput(onAudio: (audio: string, seconds: number) => void) {
   const recorder = useAudioRecorder(OPTIONS);
   const rec = useAudioRecorderState(recorder, 250);
-  const [transcribing, setTranscribing] = useState(false);
+  const [reading, setReading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const busy = useRef(false); // guards double taps while starting / stopping
 
@@ -53,7 +53,8 @@ export function useVoiceInput(onText: (text: string) => void) {
   const stop = async () => {
     if (busy.current) return;
     busy.current = true;
-    setTranscribing(true);
+    setReading(true);
+    const seconds = Math.max(1, Math.round(rec.durationMillis / 1000));
     try {
       await recorder.stop();
       await setAudioModeAsync({ allowsRecording: false });
@@ -66,25 +67,23 @@ export function useVoiceInput(onText: (text: string) => void) {
       } catch {
         // best effort; the OS clears the cache directory anyway
       }
-      const { text } = await callWorker<{ text: string }>('/transcribe', { audio, mimeType: 'audio/m4a' }, 60_000);
-      if (text.trim()) onText(text.trim());
-      else setError('Didn’t catch that — try again.');
+      onAudio(audio, seconds);
     } catch (e) {
-      reportError(e, 'transcribe');
-      setError(friendlyError(e));
+      reportError(e, 'read recording');
+      setError('Could not read the recording. Try again.');
     } finally {
-      setTranscribing(false);
+      setReading(false);
       busy.current = false;
     }
   };
 
-  // Hard cap on length: stop (and transcribe) automatically.
+  // Hard cap on length: stop (and send) automatically.
   useEffect(() => {
     if (rec.isRecording && rec.durationMillis >= MAX_SECONDS * 1000) stop();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rec.isRecording, rec.durationMillis]);
 
-  const phase: VoicePhase = transcribing ? 'transcribing' : rec.isRecording ? 'recording' : 'idle';
+  const phase: VoicePhase = reading ? 'reading' : rec.isRecording ? 'recording' : 'idle';
   return {
     phase,
     seconds: Math.floor(rec.durationMillis / 1000),
