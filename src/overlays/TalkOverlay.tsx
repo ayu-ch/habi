@@ -157,11 +157,6 @@ export function TalkOverlay() {
   const authed = useStore((s) => s.authed);
   const openAuth = useStore((s) => s.openAuth);
 
-  useEffect(() => {
-    const t = setTimeout(() => scroller.current?.scrollToEnd({ animated: true }), 60);
-    return () => clearTimeout(t);
-  }, [items.length, busy]);
-
   const submit = (text: string) => {
     if (!text.trim() || busy) return;
     setDraft('');
@@ -201,7 +196,15 @@ export function TalkOverlay() {
           </View>
         ) : (
           <>
-            <ScrollView ref={scroller} style={{ flex: 1 }} contentContainerStyle={{ padding: 16, gap: 16, flexGrow: 1 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+            <ScrollView
+              ref={scroller}
+              style={{ flex: 1 }}
+              contentContainerStyle={{ padding: 16, gap: 16, flexGrow: 1 }}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+              // Follow the conversation: new messages, "thinking", and transcripts filling in all grow the content.
+              onContentSizeChange={() => scroller.current?.scrollToEnd({ animated: true })}
+            >
               {!items.length ? (
                 <View style={{ gap: 8, marginTop: 8 }}>
                   <Text style={{ fontFamily: osw(300), fontSize: 15, lineHeight: 22, color: C.white }}>
