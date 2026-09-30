@@ -25,6 +25,8 @@ export interface ChatItem {
   /** Set on a voice message: its length in seconds. `text` is the transcript (may arrive late or be empty). */
   voice?: number;
   proposals?: Proposal[];
+  /** Agent lines: which model Jev routed this message to. */
+  route?: Route;
   /** Per-proposal toggle (true = will apply). Same order as `proposals`. */
   picks?: boolean[];
   status?: 'pending' | 'applied' | 'dismissed' | 'replaced';
@@ -37,6 +39,18 @@ export interface AgentResponse {
   session: string;
   /** Tool calls whose results are owed to the model; sent back with the next message. */
   pending: PendingCall[];
+  /** Transcript of a voice message ("" for typed messages or if it failed). */
+  heard: string;
+  route: Route;
+}
+
+/** Jev's routing decision for a message (see worker/src/router.ts). */
+export interface Route {
+  tier: 'fast' | 'smart';
+  model: string;
+  /** Jev's confidence, or null when Jev wasn't used (e.g. it errored). */
+  confidence: number | null;
+  ms: number | null;
 }
 
 export interface PendingCall {

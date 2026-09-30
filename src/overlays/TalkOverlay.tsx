@@ -12,7 +12,7 @@ import { firebaseReady } from '../firebaseConfig';
 import { describe } from '../agent/apply';
 import { useAgent } from '../agent/useAgent';
 import { useVoiceInput, type VoicePhase } from '../agent/useVoiceInput';
-import type { ChatItem } from '../agent/types';
+import type { ChatItem, Route } from '../agent/types';
 import { useStore } from '../store/useStore';
 import { C, FONT, osw } from '../theme';
 import { AngledCard } from '../components/AngledCard';
@@ -123,6 +123,12 @@ function Proposals({ item, index }: { item: ChatItem; index: number }) {
   );
 }
 
+/** Which model Jev picked for this reply, e.g. "▸ JEV → FAST · 190 MS". */
+function RouteTag({ route }: { route: Route }) {
+  const label = route.ms != null ? `▸ JEV → ${route.tier.toUpperCase()} · ${route.ms} MS` : `▸ ${route.tier.toUpperCase()} MODEL`;
+  return <Text style={{ fontFamily: FONT.monoB, fontSize: 8, letterSpacing: 1.2, color: route.tier === 'fast' ? C.muted : C.red, marginTop: 5 }}>{label}</Text>;
+}
+
 function Bubble({ item, index }: { item: ChatItem; index: number }) {
   if (item.role === 'user') {
     const clock = item.voice != null ? `${Math.floor(item.voice / 60)}:${String(item.voice % 60).padStart(2, '0')}` : '';
@@ -141,7 +147,10 @@ function Bubble({ item, index }: { item: ChatItem; index: number }) {
     <View style={{ alignSelf: 'stretch' }}>
       <View style={{ flexDirection: 'row', gap: 9 }}>
         <View style={{ width: 4, backgroundColor: C.red }} />
-        <Text style={{ flex: 1, fontFamily: osw(300), fontSize: 15, lineHeight: 21, color: C.white }}>{item.text}</Text>
+        <View style={{ flex: 1 }}>
+          <Text style={{ fontFamily: osw(300), fontSize: 15, lineHeight: 21, color: C.white }}>{item.text}</Text>
+          {item.route ? <RouteTag route={item.route} /> : null}
+        </View>
       </View>
       {item.proposals?.length ? <Proposals item={item} index={index} /> : null}
     </View>

@@ -30,9 +30,8 @@ const EFFORT = [
   'A whole afternoon or more that really cost something',
 ];
 
-interface ChoiceAnswer { type: 'choice'; choice: string; confidence: number }
-interface ScoreAnswer { type: 'score'; score: number; confidence: number }
-interface JevResponse { model: string; answers: { stat: ChoiceAnswer; effort: ScoreAnswer } }
+export interface ChoiceAnswer { type: 'choice'; choice: string; confidence: number }
+export interface ScoreAnswer { type: 'score'; score: number; confidence: number }
 
 export interface Classification {
   stat: string;
@@ -68,28 +67,15 @@ async function ask(body: object, key: string): Promise<Response> {
   return res;
 }
 
-export async function classifyTask(title: string, detail: string, key: string): Promise<Classification> {
-  const body = {
-    model: MODEL,
-    state: { task: title, detail },
-    questions: {
-      stat: {
-        type: 'choice',
-        instructions: 'This is a task from a personal life tracker. Which personal attribute does doing `task` mainly build?',
-        criteria: STATS,
-      },
-      effort: {
-        type: 'score',
-        instructions: 'How much time and effort does `task` take?',
-        criteria: EFFORT,
-      },
-    },
-  };
-
+/**
+ * One Jev call: `state` plus named typed questions → typed answers (see
+ * https://docs.typesafe.ai/api.md). `ms` is Jev's round trip.
+ */
+export async function askJev<A>(state: unknown, questions: object, key: string): Promise<{ answers: A; model: string; ms: number }> {
   const started = Date.now();
   let res: Response;
   try {
-    res = await ask(body, key);
+    res = await ask({ model: MODEL, state, questions }, key);
   } catch (e) {
     console.warn('Jev request failed', String(e));
     throw new JevError(503, 'Jev did not answer.');
@@ -101,16 +87,35 @@ export async function classifyTask(title: string, detail: string, key: string): 
     if (res.status === 429 || res.status === 529) throw new JevError(429, 'Jev is busy.');
     throw new JevError(502, 'Jev request was rejected.');
   }
+  const data = (await res.json()) as { model: string; answers: A };
+  return { answers: data.answers, model: data.model, ms };
+}
 
-  const data = (await res.json()) as JevResponse;
-  const { stat, effort } = data.answers;
+export async function classifyTask(title: string, detail: string, key: string): Promise<Classification> {
+  const { answers, model, ms } = await askJev<{ stat: ChoiceAnswer; effort: ScoreAnswer }>(
+    { task: title, detail },
+    {
+      stat: {
+        type: 'choice',
+        instructions: 'This is a task from a personal life tracker. Which personal attribute does doing `task` mainly build?',
+        criteria: STATS,
+      },
+      effort: {
+        type: 'score',
+        instructions: 'How much time and effort does `task` take?',
+        criteria: EFFORT,
+      },
+    },
+    key,
+  );
+  const { stat, effort } = answers;
   return {
     stat: stat.choice,
     statConfidence: stat.confidence,
     // Score levels are 0-based; the app's effort runs 1–5.
     effort: Math.min(5, Math.max(1, Math.round(effort.score) + 1)),
     effortConfidence: effort.confidence,
-    model: data.model,
+    model,
     ms,
   };
 }

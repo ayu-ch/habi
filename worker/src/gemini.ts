@@ -3,8 +3,9 @@
 // ─────────────────────────────────────────────────────────────
 import { ApiError, GoogleGenAI } from '@google/genai';
 
-/** Default agent model; override with the AGENT_MODEL var in wrangler.jsonc. */
-export const DEFAULT_AGENT_MODEL = 'gemini-3.8-flash';
+/** Talk-agent models (override with FAST_MODEL / SMART_MODEL in wrangler.jsonc). */
+export const DEFAULT_FAST_MODEL = 'gemini-3.5-flash-lite';
+export const DEFAULT_SMART_MODEL = 'gemini-3.8-flash';
 /** Transcripts only label the chat bubble, so use the fastest model. */
 export const TRANSCRIBE_MODEL = 'gemini-3.5-flash-lite';
 
