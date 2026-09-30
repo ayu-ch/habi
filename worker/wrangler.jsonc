@@ -1,0 +1,15 @@
+{
+  // Cloudflare Worker for the app's server-side calls (free plan).
+  // Keys are secrets, never in this file:  npx wrangler secret put TYPESAFE_API_KEY
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "habi",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-05-01",
+  "observability": { "enabled": true },
+  "vars": {
+    // Not secret — the same ID is in the app's Firebase config.
+    "FIREBASE_PROJECT_ID": "habi-82ac6",
+    // Optional: restrict to your sign-in email(s), comma-separated. Empty = any signed-in user.
+    "ALLOWED_EMAILS": ""
+  }
+}

@@ -44,6 +44,8 @@ import { RankSlam } from './src/overlays/RankSlam';
 import { Toast } from './src/overlays/Toast';
 import { CommandMenu } from './src/overlays/CommandMenu';
 import { MenuTrigger } from './src/overlays/MenuTrigger';
+import { TalkOverlay } from './src/overlays/TalkOverlay';
+import { useAgent } from './src/agent/useAgent';
 import type { EnterType } from './src/components/primitives';
 import type { ScreenId } from './src/types';
 
@@ -87,6 +89,7 @@ function Root() {
   const menuOpen = useStore((s) => s.menuOpen);
   const authOpen = useStore((s) => s.authOpen);
   const showHalftone = useStore((s) => s.settings.showHalftone);
+  const talkOpen = useAgent((s) => s.open);
 
   return (
     <View style={{ flex: 1, backgroundColor: C.ink, alignItems: 'center' }}>
@@ -102,7 +105,7 @@ function Root() {
           <CurrentScreen screen={screen} />
         </Enter>
 
-        {!menuOpen ? <MenuTrigger /> : null}
+        {!menuOpen && !talkOpen ? <MenuTrigger /> : null}
 
         {/* overlays (each manages its own z-index) */}
         {selId != null && sheet == null ? <LinkDetailSheet /> : null}
@@ -111,6 +114,7 @@ function Root() {
         {sheet === 'money' ? <MoneySheet /> : null}
         {sheet === 'event' ? <EventSheet /> : null}
         {sheet === 'group' ? <GroupSheet /> : null}
+        {talkOpen ? <TalkOverlay /> : null}
         {menuOpen ? <CommandMenu /> : null}
         {toast ? <Toast key={toastSeq} /> : null}
         {slam ? <RankSlam key={slamSeq} /> : null}

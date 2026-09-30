@@ -1,15 +1,14 @@
 // ─────────────────────────────────────────────────────────────
-// BOND SHEET — create / edit a social link: name, role, arcana and
-// a starting rank.
+// BOND SHEET — create / edit a social link: name, role and a
+// starting rank.
 // ─────────────────────────────────────────────────────────────
 import React from 'react';
 import { Text, useWindowDimensions, View } from 'react-native';
-import { ARCANA } from '../data/seed';
 import { need } from '../logic/progression';
 import { useStore } from '../store/useStore';
 import { C, FONT, osw } from '../theme';
 import { BottomSheet } from '../components/Sheet';
-import { AnimatedPressable, Chip } from '../components/bits';
+import { AnimatedPressable } from '../components/bits';
 import { FieldLabel, Stepper, TextField } from '../components/form';
 import { Halftone, usePress } from '../components/primitives';
 
@@ -65,14 +64,6 @@ export function BondSheet() {
         <View>
           <FieldLabel>WHAT THEY ARE TO YOU</FieldLabel>
           <TextField value={form.role ?? ''} onChangeText={(t) => setF({ role: t })} placeholder="Climbing partner, Tuesdays" muted fontSize={13} weight={300} />
-        </View>
-        <View>
-          <FieldLabel>ARCANA</FieldLabel>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5 }}>
-            {ARCANA.map((a) => (
-              <Chip key={a} label={a} on={form.arcana === a} tone={C.wine} onPress={() => setF({ arcana: a })} font={FONT.monoB} fontSize={9} letterSpacing={0.8} skew={0} borderWidth={1} paddingVertical={6} paddingHorizontal={9} />
-            ))}
-          </View>
         </View>
         <View>
           <FieldLabel>STARTING RANK</FieldLabel>

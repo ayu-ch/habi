@@ -4,7 +4,7 @@
 // / edit).
 // ─────────────────────────────────────────────────────────────
 import React from 'react';
-import { Text, useWindowDimensions, View } from 'react-native';
+import { Pressable, Text, useWindowDimensions, View } from 'react-native';
 import Svg, { Defs, Pattern, Rect } from 'react-native-svg';
 import { need } from '../logic/progression';
 import { useStore } from '../store/useStore';
@@ -58,6 +58,7 @@ export function LinkDetailSheet() {
   const closeLink = useStore((s) => s.closeLink);
   const hang = useStore((s) => s.hang);
   const openLink = useStore((s) => s.openLink);
+  const removeNote = useStore((s) => s.removeNote);
 
   const idx = links.findIndex((l) => l.id === selId);
   if (idx < 0) return null;
@@ -85,7 +86,7 @@ export function LinkDetailSheet() {
           <Text style={{ fontFamily: FONT.mono, fontSize: 7, color: tintMeta }}>PORTRAIT</Text>
         </View>
         <View style={{ flex: 1, minWidth: 0 }}>
-          <Text style={{ fontFamily: FONT.monoB, fontSize: 8, letterSpacing: 2, color: tintMeta }}>{l.arcana}</Text>
+          <Text style={{ fontFamily: FONT.monoB, fontSize: 8, letterSpacing: 2, color: tintMeta }}>LAST SEEN · {l.seen.toUpperCase()}</Text>
           <Text style={{ fontFamily: FONT.anton, fontSize: 26, lineHeight: 32, color: C.white, marginTop: 3, textShadowColor: C.ink, textShadowOffset: { width: 3, height: 3 }, textShadowRadius: 0 }}>{l.name}</Text>
           <Text style={{ fontFamily: osw(400), fontSize: 12, color: tintMeta, marginTop: 3, lineHeight: 15 }}>{l.role}</Text>
           <View style={{ alignSelf: 'flex-start', marginTop: 8, backgroundColor: C.ink, paddingHorizontal: 11, paddingTop: 3, paddingBottom: 5, transform: [{ skewX: '-10deg' }] }}>
@@ -110,6 +111,22 @@ export function LinkDetailSheet() {
           <Text style={{ fontFamily: FONT.monoB, fontSize: 8, letterSpacing: 1.8, color: C.red }}>NEXT RANK UNLOCKS</Text>
           <Text style={{ fontFamily: osw(500), fontSize: 14, marginTop: 4, lineHeight: 19, color: C.ink }}>{l.reward}</Text>
         </AngledCard>
+
+        {l.notes?.length ? (
+          <View style={{ marginTop: 16 }}>
+            <Text style={{ fontFamily: FONT.monoB, fontSize: 8, letterSpacing: 1.8, color: C.muted, marginBottom: 6 }}>THINGS TO REMEMBER · HOLD TO REMOVE</Text>
+            <View style={{ gap: 5 }}>
+              {l.notes.map((note, k) => (
+                <Pressable key={k} onLongPress={() => removeNote(l.id, k)} accessibilityHint="Long-press to remove">
+                  <AngledCard shape="leftLow" r={3} fill={C.card} stroke={tint} strokeWidth={2} style={{ flexDirection: 'row', gap: 9, alignItems: 'flex-start', paddingHorizontal: 11, paddingTop: 9, paddingBottom: 8 }}>
+                    <View style={{ width: 7, height: 7, marginTop: 6, backgroundColor: tint, transform: [{ rotate: '45deg' }] }} />
+                    <Text style={{ flex: 1, fontFamily: osw(400), fontSize: 13, lineHeight: 18, color: C.white }}>{note}</Text>
+                  </AngledCard>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+        ) : null}
 
         <View style={{ marginTop: 16, gap: 10 }}>
           {l.beats.map((b, k) => (

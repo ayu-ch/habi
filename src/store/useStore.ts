@@ -22,6 +22,7 @@ import type {
   CalEvent,
   FormState,
   Group,
+  JournalEntry,
   Ledger,
   Link,
   ScreenId,
@@ -64,6 +65,7 @@ export interface GameState {
   groups: Group[];
   tasks: Task[];
   events: CalEvent[];
+  journal: JournalEntry[];
   settings: { slotLock: boolean; curveSteepness: number; showHalftone: boolean };
 
   // ── derived helpers ──
@@ -82,6 +84,17 @@ export interface GameState {
   completeTask: (t: Task) => void;
   undoTask: (t: Task | undefined) => void;
   hang: (l: Link, amt: number, label: string) => void;
+
+  // ── direct writes (no sheet / form; used by the talk agent) ──
+  addTask: (data: Omit<Task, 'id' | 'done'>) => string;
+  addEvent: (data: Omit<CalEvent, 'id'>) => void;
+  addLedger: (label: string, amount: number, cat: string) => void;
+  addBond: (name: string, role: string) => number;
+  addBeat: (linkId: number, text: string, pts: number) => void;
+  addNote: (linkId: number, note: string) => void;
+  removeNote: (linkId: number, index: number) => void;
+  addJournal: (entry: Omit<JournalEntry, 'id'>) => void;
+  removeJournal: (id: string) => void;
 
   // ── forms & sheets ──
   setF: (patch: Partial<FormState>) => void;
@@ -131,12 +144,13 @@ export interface PersistedData {
   groups: Group[];
   tasks: Task[];
   events: CalEvent[];
+  journal: JournalEntry[];
   settings: { slotLock: boolean; curveSteepness: number; showHalftone: boolean };
 }
 
 /** Keys that are synced to the server. */
 export const PERSIST_KEYS: (keyof PersistedData)[] = [
-  'wallet', 'ledger', 'stats', 'links', 'groups', 'tasks', 'events', 'settings',
+  'wallet', 'ledger', 'stats', 'links', 'groups', 'tasks', 'events', 'journal', 'settings',
 ];
 
 export const useStore = create<GameState>()(
@@ -164,6 +178,7 @@ export const useStore = create<GameState>()(
   groups: SEED_GROUPS,
   tasks: SEED_TASKS,
   events: SEED_EVENTS,
+  journal: [],
   settings: { ...DEFAULT_SETTINGS },
 
   statOf: (id) => get().stats.find((s) => s.id === id),
@@ -201,7 +216,7 @@ export const useStore = create<GameState>()(
     const curve = get().settings.curveSteepness;
     let leveled = false;
     let newRank = 0;
-    let arc = '';
+    let who = '';
     let reward = '';
     const next = get().links.map((l) => {
       if (l.id !== id) return l;
@@ -217,12 +232,12 @@ export const useStore = create<GameState>()(
         pts += need(rank, curve);
       }
       newRank = rank;
-      arc = l.arcana;
+      who = l.name.toUpperCase();
       reward = l.reward;
       return { ...l, pts: Math.max(0, pts), rank, seen: delta > 0 ? 'today' : l.seen };
     });
     set({ links: next });
-    if (leveled) set((s) => ({ slam: { arcana: arc, head: 'BOND DEEPENED', rank: newRank, line: reward }, slamSeq: s.slamSeq + 1 }));
+    if (leveled) set((s) => ({ slam: { who, head: 'BOND DEEPENED', rank: newRank, line: reward }, slamSeq: s.slamSeq + 1 }));
     return leveled;
   },
 
@@ -277,6 +292,61 @@ export const useStore = create<GameState>()(
     }
   },
 
+  addTask: (data) => {
+    const id = uid('t');
+    set((s) => ({ tasks: [...s.tasks, { id, done: false, ...data }] }));
+    return id;
+  },
+
+  addEvent: (data) => set((s) => ({ events: [...s.events, { id: uid('e'), ...data }] })),
+
+  addLedger: (label, amount, cat) =>
+    set((s) => ({
+      wallet: s.wallet + amount,
+      ledger: [{ id: uid('m'), label, amount, cat, day: TODAY }, ...s.ledger],
+    })),
+
+  addBond: (name, role) => {
+    const id = Date.now() + seq++;
+    set((s) => ({
+      links: [
+        ...s.links,
+        {
+          id,
+          name,
+          role: role || 'No label yet',
+          rank: 1,
+          pts: 0,
+          seen: 'new',
+          reward: 'You have not been around each other long enough to know what this unlocks.',
+          beats: [{ when: 'NEW', text: 'The bond starts here. Spend time to write its history.' }],
+        },
+      ],
+    }));
+    return id;
+  },
+
+  addBeat: (linkId, text, pts) => {
+    set((s) => ({
+      links: s.links.map((l) => (l.id === linkId ? { ...l, beats: [{ when: `${MONTH_ABBR} ${TODAY}`, text }, ...l.beats] } : l)),
+    }));
+    if (pts) get().adjustLink(linkId, pts);
+  },
+
+  addNote: (linkId, note) =>
+    set((s) => ({
+      links: s.links.map((l) => (l.id === linkId ? { ...l, notes: [...(l.notes ?? []), note] } : l)),
+    })),
+
+  removeNote: (linkId, index) =>
+    set((s) => ({
+      links: s.links.map((l) => (l.id === linkId ? { ...l, notes: (l.notes ?? []).filter((_, i) => i !== index) } : l)),
+    })),
+
+  addJournal: (entry) => set((s) => ({ journal: [...s.journal, { id: uid('j'), ...entry }] })),
+
+  removeJournal: (id) => set((s) => ({ journal: s.journal.filter((j) => j.id !== id) })),
+
   setF: (patch) => set((s) => ({ form: { ...s.form, ...patch } })),
 
   openTask: (t, day) => {
@@ -285,8 +355,8 @@ export const useStore = create<GameState>()(
       menuOpen: false,
       selId: null,
       form: t
-        ? { id: t.id, title: t.title, sub: t.sub, slot: t.slot, stat: t.stat, amt: t.amt, linkIds: [...t.linkIds], yen: t.yen ? String(Math.abs(t.yen)) : '', yenDir: t.yen < 0 ? -1 : 1, day: t.day, done: t.done }
-        : { id: null, title: '', sub: '', slot: get().slot, stat: 'kno', amt: 2, linkIds: [], yen: '', yenDir: -1, day: day || TODAY, done: false },
+        ? { id: t.id, title: t.title, sub: t.sub, slot: t.slot, time: t.time ?? '', stat: t.stat, amt: t.amt, linkIds: [...t.linkIds], yen: t.yen ? String(Math.abs(t.yen)) : '', yenDir: t.yen < 0 ? -1 : 1, day: t.day, done: t.done }
+        : { id: null, title: '', sub: '', slot: get().slot, time: '', stat: 'kno', amt: 2, linkIds: [], yen: '', yenDir: -1, day: day || TODAY, done: false },
     });
   },
 
@@ -299,6 +369,7 @@ export const useStore = create<GameState>()(
       title: f.title.trim(),
       sub: (f.sub ?? '').trim(),
       slot: f.slot ?? 0,
+      time: (f.time ?? '').trim() || undefined,
       stat: f.stat ?? 'kno',
       amt: f.amt ?? 2,
       linkIds: f.linkIds ?? [],
@@ -330,8 +401,8 @@ export const useStore = create<GameState>()(
       selId: null,
       menuOpen: false,
       form: l
-        ? { id: l.id, name: l.name, role: l.role, arcana: l.arcana, rank: l.rank }
-        : { id: null, name: '', role: '', arcana: 'THE FOOL', rank: 1 },
+        ? { id: l.id, name: l.name, role: l.role, rank: l.rank }
+        : { id: null, name: '', role: '', rank: 1 },
     });
   },
 
@@ -344,7 +415,7 @@ export const useStore = create<GameState>()(
       links: f.id
         ? s.links.map((l) =>
             l.id === f.id
-              ? { ...l, name: f.name!.trim(), role: (f.role ?? '').trim(), arcana: f.arcana!, rank: f.rank! }
+              ? { ...l, name: f.name!.trim(), role: (f.role ?? '').trim(), rank: f.rank! }
               : l,
           )
         : [
@@ -353,7 +424,6 @@ export const useStore = create<GameState>()(
               id: Date.now(),
               name: f.name!.trim(),
               role: (f.role ?? '').trim() || 'No label yet',
-              arcana: f.arcana ?? 'THE FOOL',
               rank: f.rank ?? 1,
               pts: 0,
               seen: 'new',
@@ -362,7 +432,7 @@ export const useStore = create<GameState>()(
             },
           ],
     }));
-    get().flash(f.id ? '✎' : '+', (f.id ? 'BOND UPDATED' : 'BOND FORGED') + ' · ' + (f.arcana ?? ''));
+    get().flash(f.id ? '✎' : '+', (f.id ? 'BOND UPDATED' : 'BOND FORGED') + ' · ' + f.name!.trim().toUpperCase());
   },
 
   deleteLink: () => {
@@ -491,6 +561,7 @@ export const useStore = create<GameState>()(
       groups: data.groups ?? [],
       tasks: data.tasks ?? [],
       events: data.events ?? [],
+      journal: data.journal ?? [],
       settings: { ...DEFAULT_SETTINGS, ...(data.settings ?? {}) },
     }),
 
@@ -512,6 +583,7 @@ export const useStore = create<GameState>()(
       groups: SEED_GROUPS,
       tasks: SEED_TASKS,
       events: SEED_EVENTS,
+      journal: [],
       settings: { ...DEFAULT_SETTINGS },
     }),
     }),
@@ -528,6 +600,7 @@ export const useStore = create<GameState>()(
         groups: s.groups,
         tasks: s.tasks,
         events: s.events,
+        journal: s.journal,
         settings: s.settings,
       }),
     },

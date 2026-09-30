@@ -1,0 +1,176 @@
+// ─────────────────────────────────────────────────────────────
+// The talk agent's tools. Every tool is a PROPOSAL: nothing here writes
+// data. The app shows each call as a card and applies it only after the
+// user confirms. `normalize` fills in fields the model left out, and
+// `check` validates a call against the app state the client sent, so the
+// model hears about bad dates / unknown people right away and can fix
+// them in the same turn.
+// ─────────────────────────────────────────────────────────────
+
+/** What the client sends as `state` (see src/agent/snapshot.ts in the app). */
+export interface AppState {
+  today: string; // YYYY-MM-DD
+  month_days: number;
+  bonds: { name: string }[];
+  tasks: { id: string }[];
+  [k: string]: unknown;
+}
+
+interface ToolDef {
+  name: string;
+  description: string;
+  parameters: { type: 'object'; properties: Record<string, { type: string; [k: string]: unknown }>; required: string[] };
+}
+
+const STATS = ['kno', 'cha', 'cou', 'dil', 'kin', 'crf', 'ath'];
+const SLOTS = ['morning', 'afternoon', 'evening'];
+const KINDS = ['EXAM', 'DUE', 'EVENT'];
+const CATS = ['WAGE', 'FOOD', 'TRANSIT', 'RENT', 'GEAR', 'GIFT'];
+const MEMORY_KINDS = ['hangout', 'message'];
+
+/** Fields that must be one of a fixed set, per tool. */
+const ENUMS: Record<string, Record<string, string[]>> = {
+  add_task: { slot: SLOTS, stat: STATS },
+  add_event: { kind: KINDS },
+  add_money: { category: CATS },
+  log_memory: { kind: MEMORY_KINDS },
+};
+
+const obj = (properties: ToolDef['parameters']['properties']): ToolDef['parameters'] => ({
+  type: 'object',
+  properties,
+  required: Object.keys(properties),
+});
+
+const date = { type: 'string', description: 'YYYY-MM-DD. Must be in the current month.' };
+const people = { type: 'array', items: { type: 'string' }, description: 'Exact bond names from app_state (or ones proposed with add_bond this turn). Empty if nobody.' };
+
+export const TOOLS: ToolDef[] = [
+  {
+    name: 'add_task',
+    description: 'Propose a planned task on a day and time slot. Use for anything the user intends to do.',
+    parameters: obj({
+      title: { type: 'string', description: 'Short, imperative. e.g. "Gym — legs".' },
+      note: { type: 'string', description: 'Optional detail, "" if none.' },
+      date,
+      slot: { type: 'string', enum: SLOTS, description: 'morning 06–12, afternoon 12–18, evening 18–24 (before 06 counts as morning).' },
+      time: { type: 'string', description: 'Clock time "HH:MM" (24h) if the user gave one, else "".' },
+      stat: { type: 'string', enum: STATS, description: 'Stat it feeds: kno knowledge, cha charm, cou courage, dil diligence, kin kindness, crf craft, ath athleticism.' },
+      effort: { type: 'integer', description: 'How much it is worth, 1–5. 2 is a normal task.' },
+      people,
+      money: { type: 'integer', description: 'Yen it moves when completed: negative spends, positive earns, 0 none.' },
+    }),
+  },
+  {
+    name: 'complete_task',
+    description: 'Propose marking an existing, not-yet-done task as done (grants its stat, money and bond points).',
+    parameters: obj({ task_id: { type: 'string', description: 'id from app_state.tasks.' } }),
+  },
+  {
+    name: 'add_event',
+    description: 'Propose a calendar marker: an exam, a deadline, or a fixed event.',
+    parameters: obj({
+      title: { type: 'string' },
+      date,
+      time: { type: 'string', description: '"HH:MM" or "" if unknown.' },
+      kind: { type: 'string', enum: KINDS },
+      note: { type: 'string', description: '"" if none.' },
+    }),
+  },
+  {
+    name: 'add_money',
+    description: 'Propose a wallet ledger entry for money already spent or received today (not tied to a task).',
+    parameters: obj({
+      label: { type: 'string' },
+      amount: { type: 'integer', description: 'Yen. Negative = spent, positive = received.' },
+      category: { type: 'string', enum: CATS },
+    }),
+  },
+  {
+    name: 'log_memory',
+    description: 'Propose a moment with one or more people for their bond timeline. Deepens the bond. Use during recall when the user spent time with or messaged someone.',
+    parameters: obj({
+      people,
+      beat: { type: 'string', description: 'One vivid past-tense line, e.g. "Matcha at Kissa Tomo; she told me about the Osaka move."' },
+      kind: { type: 'string', enum: MEMORY_KINDS },
+    }),
+  },
+  {
+    name: 'remember_fact',
+    description: 'Propose saving a lasting fact about a person (preferences, plans, birthdays) so later planning can use it.',
+    parameters: obj({
+      person: { type: 'string', description: 'Exact bond name.' },
+      fact: { type: 'string', description: 'Short and specific, e.g. "Moving to Osaka in December".' },
+    }),
+  },
+  {
+    name: 'write_journal',
+    description: "Propose a journal entry for a day: what actually happened, in the user's first person, concise.",
+    parameters: obj({
+      date,
+      text: { type: 'string' },
+      people,
+      task_id: { type: 'string', description: 'Related task id, or "".' },
+    }),
+  },
+  {
+    name: 'add_bond',
+    description: 'Propose tracking a new person the user clearly wants as a bond.',
+    parameters: obj({
+      name: { type: 'string' },
+      role: { type: 'string', description: 'What they are to the user, e.g. "Climbing partner". "" if unknown.' },
+    }),
+  },
+];
+
+/** Fill in fields the model omitted ("" / 0 / []), so the app always gets complete inputs. */
+export function normalize(name: string, args: Record<string, unknown>): Record<string, unknown> {
+  const def = TOOLS.find((t) => t.name === name);
+  if (!def) return args;
+  const out: Record<string, unknown> = {};
+  for (const [key, schema] of Object.entries(def.parameters.properties)) {
+    const v = args[key];
+    if (schema.type === 'array') out[key] = Array.isArray(v) ? v.map(String) : [];
+    else if (schema.type === 'integer') out[key] = Number.isFinite(Number(v)) ? Math.round(Number(v)) : 0;
+    else out[key] = v == null ? '' : String(v);
+  }
+  if (name === 'add_task' && !out.effort) out.effort = 2;
+  return out;
+}
+
+/** Validate one (normalized) call. Returns an error message for the model, or null if OK. */
+export function check(name: string, input: Record<string, unknown>, state: AppState, newBonds: Set<string>): string | null {
+  if (!TOOLS.some((t) => t.name === name)) return `Unknown tool "${name}".`;
+
+  for (const [key, allowed] of Object.entries(ENUMS[name] ?? {})) {
+    if (!allowed.includes(String(input[key]))) return `"${key}" must be one of: ${allowed.join(', ')}.`;
+  }
+  if (name === 'add_task' && (Number(input.effort) < 1 || Number(input.effort) > 5)) return 'effort must be 1–5.';
+
+  const known = new Set([...state.bonds.map((b) => b.name.toLowerCase()), ...newBonds]);
+  const unknownPeople = (list: unknown) =>
+    (Array.isArray(list) ? list : [list]).filter((p) => typeof p === 'string' && !known.has(p.toLowerCase()));
+
+  if ('date' in input) {
+    const d = String(input.date);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return `Bad date "${d}"; use YYYY-MM-DD.`;
+    const day = Number(d.slice(8));
+    if (d.slice(0, 7) !== state.today.slice(0, 7) || day < 1 || day > state.month_days) {
+      return `${d} is outside the current month (${state.today.slice(0, 7)}). The app only plans within this month — tell the user.`;
+    }
+  }
+  if ('time' in input && input.time !== '' && !/^([01]\d|2[0-3]):[0-5]\d$/.test(String(input.time))) {
+    return `Bad time "${String(input.time)}"; use 24h "HH:MM" or "".`;
+  }
+  const missing = unknownPeople(input.people ?? input.person ?? []);
+  if (missing.length) {
+    return `Unknown people: ${missing.join(', ')}. Use exact names from app_state.bonds, propose add_bond first, or ask the user who they mean.`;
+  }
+  if (name === 'complete_task' || (name === 'write_journal' && input.task_id)) {
+    if (!state.tasks.some((t) => t.id === input.task_id)) return `No task with id "${String(input.task_id)}" in app_state.tasks.`;
+  }
+  const required = { add_task: 'title', add_event: 'title', add_money: 'label', log_memory: 'beat', remember_fact: 'fact', write_journal: 'text', add_bond: 'name' }[name];
+  if (required && !String(input[required]).trim()) return `"${required}" can't be empty.`;
+  if (name === 'add_money' && !input.amount) return 'Amount must be non-zero.';
+  return null;
+}
