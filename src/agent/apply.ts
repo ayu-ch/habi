@@ -6,7 +6,8 @@ import { yen } from '../data/seed';
 import { MONTH_ABBR } from '../logic/clock';
 import { useStore } from '../store/useStore';
 import { dayOf } from './snapshot';
-import type { Proposal } from './types';
+import type { Task } from '../types';
+import type { ChatItem, Proposal } from './types';
 
 const SLOTS = ['morning', 'afternoon', 'evening'];
 const LINK_PTS = { hangout: 26, message: 8 }; // same as SPEND TIME / MESSAGE
@@ -26,6 +27,24 @@ export function describe(p: Proposal): { tag: string; title: string; meta: strin
       const extra = [`+${i.effort} ${stat}`, i.people.length ? 'w/ ' + i.people.join(', ') : '', i.money ? yen(i.money) : ''];
       return { tag: 'TASK', title: i.title, meta: [when, ...extra].filter(Boolean).join(' · ') };
     }
+    case 'edit_task': {
+      const i = p.input;
+      const t = useStore.getState().tasks.find((x) => x.id === i.task_id);
+      const stat = i.stat ? useStore.getState().statOf(i.stat)?.name ?? i.stat : '';
+      const changes = [
+        i.title ? `rename → ${i.title}` : '',
+        i.date ? `→ ${dateLabel(i.date)}` : '',
+        i.slot || i.time ? `→ ${[i.slot?.toUpperCase(), i.time].filter(Boolean).join(' ')}` : '',
+        i.people ? `with ${i.people.length ? i.people.join(', ') : 'nobody'}` : '',
+        stat ? `feeds ${stat}` : '',
+        i.effort ? `worth +${i.effort}` : '',
+        i.money ? yen(i.money) : '',
+        i.note ? `note: ${i.note}` : '',
+      ];
+      return { tag: 'EDIT', title: t?.title ?? 'Unknown task', meta: changes.filter(Boolean).join(' · ') || 'No changes' };
+    }
+    case 'withdraw_proposal':
+      return { tag: 'WITHDRAWN', title: 'Earlier proposal', meta: p.input.ref };
     case 'complete_task': {
       const t = useStore.getState().tasks.find((x) => x.id === p.input.task_id);
       return { tag: 'DONE', title: t?.title ?? 'Unknown task', meta: 'Mark complete — grants its rewards' };
@@ -90,6 +109,30 @@ function applyOne(p: Proposal, ids: (names: string[]) => number[]): boolean {
       });
       return true;
     }
+    case 'edit_task': {
+      const i = p.input;
+      const t = s.tasks.find((x) => x.id === i.task_id);
+      if (!t || t.done) return false;
+      const patch: Partial<Omit<Task, 'id' | 'done'>> = {};
+      if (i.title?.trim()) patch.title = i.title.trim();
+      if (i.note?.trim()) patch.sub = i.note.trim();
+      if (i.date) {
+        const day = dayOf(i.date);
+        if (!day) return false;
+        patch.day = day;
+      }
+      if (i.slot && SLOTS.includes(i.slot)) patch.slot = SLOTS.indexOf(i.slot);
+      if (i.time) patch.time = i.time;
+      if (i.stat && s.statOf(i.stat)) patch.stat = i.stat;
+      if (i.effort) patch.amt = Math.min(5, Math.max(1, Math.round(i.effort)));
+      if (i.people) patch.linkIds = ids(i.people);
+      if (i.money) patch.yen = Math.round(i.money);
+      if (!Object.keys(patch).length) return false;
+      s.updateTask(t.id, patch);
+      return true;
+    }
+    case 'withdraw_proposal':
+      return false; // handled when the reply arrives (useAgent), never applied
     case 'complete_task': {
       const t = s.tasks.find((x) => x.id === p.input.task_id);
       if (!t || t.done) return false;
@@ -134,4 +177,14 @@ function applyOne(p: Proposal, ids: (names: string[]) => number[]): boolean {
       return true;
     }
   }
+}
+
+/** Remove withdrawn (superseded) proposals from a still-pending card group. */
+export function withdrawProposals(it: ChatItem, refs: Set<string>): ChatItem {
+  if (it.status !== 'pending' || !it.proposals || !refs.size) return it;
+  const keep = it.proposals.map((p) => !refs.has(p.id));
+  if (keep.every(Boolean)) return it;
+  const proposals = it.proposals.filter((_, k) => keep[k]);
+  const picks = it.picks?.filter((_, k) => keep[k]);
+  return proposals.length ? { ...it, proposals, picks } : { ...it, status: 'replaced' };
 }

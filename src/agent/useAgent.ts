@@ -9,7 +9,7 @@ import { create } from 'zustand';
 import { reportError } from '../lib/report';
 import { callWorker, friendlyError } from '../lib/worker';
 import { useStore } from '../store/useStore';
-import { applyProposals } from './apply';
+import { applyProposals, describe, withdrawProposals } from './apply';
 import { buildState } from './snapshot';
 import type { AgentResponse, ChatItem, PendingCall } from './types';
 
@@ -48,10 +48,18 @@ export const useAgent = create<AgentState>()((set, get) => {
     if (get().busy) return;
     Speech.stop();
 
-    const unreviewed = get().items.some((i) => i.status === 'pending');
-    const lastSuggestions = unreviewed
-      ? [get().lastSuggestions, 'The user has not reviewed your latest proposals yet.'].filter(Boolean).join('\n')
-      : get().lastSuggestions;
+    // Cards not yet applied or skipped, with refs the agent can withdraw.
+    const unreviewed = get().items.flatMap((i) => (i.status === 'pending' ? i.proposals ?? [] : []));
+    const lastSuggestions =
+      [
+        get().lastSuggestions,
+        ...unreviewed.map((p) => {
+          const d = describe(p);
+          return `unreviewed ref=${p.id}: ${p.name} "${d.title}" (${d.meta})`;
+        }),
+      ]
+        .filter(Boolean)
+        .join('\n') || null;
 
     set((s) => ({ busy: true, error: null, items: [...s.items, bubble] }));
 
@@ -69,14 +77,16 @@ export const useAgent = create<AgentState>()((set, get) => {
         state: buildState(useStore.getState()),
         lastSuggestions: lastSuggestions ?? undefined,
       });
-      const proposals = data.proposals ?? [];
+      const all = data.proposals ?? [];
+      const withdrawn = new Set(all.flatMap((p) => (p.name === 'withdraw_proposal' ? [p.input.ref] : [])));
+      const proposals = all.filter((p) => p.name !== 'withdraw_proposal');
       set((s) => ({
         busy: false,
         session: data.session,
         pending: data.pending ?? [],
         lastSuggestions: null,
         items: [
-          ...s.items,
+          ...s.items.map((it) => withdrawProposals(it, withdrawn)),
           proposals.length
             ? { role: 'agent', text: data.reply, proposals, picks: proposals.map(() => true), status: 'pending' }
             : { role: 'agent', text: data.reply },

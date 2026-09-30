@@ -12,7 +12,7 @@ export interface AppState {
   today: string; // YYYY-MM-DD
   month_days: number;
   bonds: { name: string }[];
-  tasks: { id: string }[];
+  tasks: { id: string; done?: boolean }[];
   [k: string]: unknown;
 }
 
@@ -31,6 +31,7 @@ const MEMORY_KINDS = ['hangout', 'message'];
 /** Fields that must be one of a fixed set, per tool. */
 const ENUMS: Record<string, Record<string, string[]>> = {
   add_task: { slot: SLOTS, stat: STATS },
+  edit_task: { slot: SLOTS, stat: STATS },
   add_event: { kind: KINDS },
   add_money: { category: CATS },
   log_memory: { kind: MEMORY_KINDS },
@@ -60,6 +61,35 @@ export const TOOLS: ToolDef[] = [
       people,
       money: { type: 'integer', description: 'Yen it moves when completed: negative spends, positive earns, 0 none.' },
     }),
+  },
+  {
+    name: 'edit_task',
+    description:
+      'Propose changing an existing task in app_state.tasks (reschedule, rename, change people, etc.). ' +
+      'Include ONLY the fields that change; leave the others out.',
+    parameters: {
+      type: 'object',
+      properties: {
+        task_id: { type: 'string', description: 'id from app_state.tasks.' },
+        title: { type: 'string' },
+        note: { type: 'string' },
+        date,
+        slot: { type: 'string', enum: SLOTS, description: 'Change together with time when the time moves to another part of the day.' },
+        time: { type: 'string', description: 'New clock time "HH:MM" (24h).' },
+        stat: { type: 'string', enum: STATS },
+        effort: { type: 'integer', description: '1–5.' },
+        people: { type: 'array', items: { type: 'string' }, description: 'The FULL new list of people (exact bond names).' },
+        money: { type: 'integer', description: 'New yen amount: negative spends, positive earns.' },
+      },
+      required: ['task_id'],
+    },
+  },
+  {
+    name: 'withdraw_proposal',
+    description:
+      'Withdraw one of your earlier proposals the user has NOT applied yet (listed under "unreviewed" in <last_suggestions> with a ref), ' +
+      'e.g. when they correct it. Then propose the corrected version.',
+    parameters: obj({ ref: { type: 'string', description: 'The ref shown in <last_suggestions>.' } }),
   },
   {
     name: 'complete_task',
@@ -130,6 +160,12 @@ export function normalize(name: string, args: Record<string, unknown>): Record<s
   const out: Record<string, unknown> = {};
   for (const [key, schema] of Object.entries(def.parameters.properties)) {
     const v = args[key];
+    if (name === 'edit_task' && key !== 'task_id') {
+      // Partial update: keep only fields actually being changed. Blank /
+      // zero / empty-list values are treated as "unchanged", so a model that
+      // fills every field can't wipe a task by accident.
+      if (v == null || v === '' || (Array.isArray(v) && !v.length) || (schema.type === 'integer' && !Number(v))) continue;
+    }
     if (schema.type === 'array') out[key] = Array.isArray(v) ? v.map(String) : [];
     else if (schema.type === 'integer') out[key] = Number.isFinite(Number(v)) ? Math.round(Number(v)) : 0;
     else out[key] = v == null ? '' : String(v);
@@ -143,9 +179,12 @@ export function check(name: string, input: Record<string, unknown>, state: AppSt
   if (!TOOLS.some((t) => t.name === name)) return `Unknown tool "${name}".`;
 
   for (const [key, allowed] of Object.entries(ENUMS[name] ?? {})) {
-    if (!allowed.includes(String(input[key]))) return `"${key}" must be one of: ${allowed.join(', ')}.`;
+    if (key in input && !allowed.includes(String(input[key]))) return `"${key}" must be one of: ${allowed.join(', ')}.`;
   }
-  if (name === 'add_task' && (Number(input.effort) < 1 || Number(input.effort) > 5)) return 'effort must be 1–5.';
+  if ((name === 'add_task' || name === 'edit_task') && 'effort' in input && (Number(input.effort) < 1 || Number(input.effort) > 5)) {
+    return 'effort must be 1–5.';
+  }
+  if (name === 'withdraw_proposal' && !String(input.ref).trim()) return '"ref" can\'t be empty.';
 
   const known = new Set([...state.bonds.map((b) => b.name.toLowerCase()), ...newBonds]);
   const unknownPeople = (list: unknown) =>
@@ -166,8 +205,13 @@ export function check(name: string, input: Record<string, unknown>, state: AppSt
   if (missing.length) {
     return `Unknown people: ${missing.join(', ')}. Use exact names from app_state.bonds, propose add_bond first, or ask the user who they mean.`;
   }
-  if (name === 'complete_task' || (name === 'write_journal' && input.task_id)) {
-    if (!state.tasks.some((t) => t.id === input.task_id)) return `No task with id "${String(input.task_id)}" in app_state.tasks.`;
+  if (name === 'complete_task' || name === 'edit_task' || (name === 'write_journal' && input.task_id)) {
+    const task = state.tasks.find((t) => t.id === input.task_id);
+    if (!task) return `No task with id "${String(input.task_id)}" in app_state.tasks.`;
+    if (name === 'edit_task') {
+      if (task.done) return 'That task is already done — it can\'t be edited. Ask the user to undo it first.';
+      if (Object.keys(input).length === 1) return 'Nothing to change: include the fields that change.';
+    }
   }
   const required = { add_task: 'title', add_event: 'title', add_money: 'label', log_memory: 'beat', remember_fact: 'fact', write_journal: 'text', add_bond: 'name' }[name];
   if (required && !String(input[required]).trim()) return `"${required}" can't be empty.`;

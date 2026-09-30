@@ -7,6 +7,8 @@ type Slot = 'morning' | 'afternoon' | 'evening';
 
 export type Proposal = { id: string } & (
   | { name: 'add_task'; input: { title: string; note: string; date: string; slot: Slot; time: string; stat: string; effort: number; people: string[]; money: number } }
+  | { name: 'edit_task'; input: { task_id: string; title?: string; note?: string; date?: string; slot?: Slot; time?: string; stat?: string; effort?: number; people?: string[]; money?: number } }
+  | { name: 'withdraw_proposal'; input: { ref: string } }
   | { name: 'complete_task'; input: { task_id: string } }
   | { name: 'add_event'; input: { title: string; date: string; time: string; kind: 'EXAM' | 'DUE' | 'EVENT'; note: string } }
   | { name: 'add_money'; input: { label: string; amount: number; category: string } }
@@ -25,7 +27,7 @@ export interface ChatItem {
   proposals?: Proposal[];
   /** Per-proposal toggle (true = will apply). Same order as `proposals`. */
   picks?: boolean[];
-  status?: 'pending' | 'applied' | 'dismissed';
+  status?: 'pending' | 'applied' | 'dismissed' | 'replaced';
 }
 
 /** What the `agent` callable returns. `session` is opaque to the app. */

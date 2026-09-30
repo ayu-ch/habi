@@ -155,6 +155,7 @@ export async function runAgent(req: AgentRequest, apiKey: string, model: string)
       const err = check(c.name, args, state, newBonds);
       if (err) {
         anyInvalid = true;
+        console.warn('invalid call', c.name, JSON.stringify(c.arguments ?? {}).slice(0, 300), '→', err);
         results.push({ type: 'function_result', call_id: c.id, name: c.name, is_error: true, result: err });
         continue;
       }
