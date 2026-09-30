@@ -23,7 +23,7 @@ Then scan the QR code with Expo Go (iOS: Camera app; Android: the Expo Go scanne
 - **Home** — time-slot picker, today's plan (tap a card to complete it, `···` to edit), momentum tiles, evening forecast.
 - **Social Stats** — six stats with animated ring gauges, tier labels, progress meters, weakest-link callout.
 - **Social Links** — bond roster; tap one for a detail sheet with progress, unlock reward, history beats, things to remember, and *Spend time / Message / Edit*.
-- **Calendar** — current-month grid with event dots + exam hatching and a selected-day detail with that day's journal.
+- **Calendar** — month grid (‹ › between months) with event dots + exam hatching and a selected-day detail with that day's journal.
 - **Wallet** — balance headline, in/out/rent summary, editable ledger.
 - **Command menu** — the floating **MENU** button opens the full-screen navigation takeover.
 - **Talk agent** — the **TALK** button: say what you'll do or how the day went; Gemini proposes tasks, events, money, bond memories and journal entries for you to apply. Setup in [README-AGENT.md](README-AGENT.md).

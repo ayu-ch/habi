@@ -16,7 +16,8 @@ import {
   SEED_WALLET,
   yen,
 } from '../data/seed';
-import { MONTH_ABBR, TODAY } from '../logic/clock';
+import { shortDate, TODAY_ISO } from '../logic/clock';
+import { migrateData } from './migrate';
 import { DEFAULT_SETTINGS, need, statNeed } from '../logic/progression';
 import type {
   CalEvent,
@@ -50,7 +51,7 @@ export interface GameState {
   slamSeq: number;
   toast: Toast | null;
   toastSeq: number;
-  calDay: number;
+  calDate: string; // "YYYY-MM-DD" selected on the calendar
   sheet: SheetId;
   form: FormState;
   // ── auth/session (not persisted) ──
@@ -99,7 +100,7 @@ export interface GameState {
 
   // ── forms & sheets ──
   setF: (patch: Partial<FormState>) => void;
-  openTask: (t?: Task | null, day?: number) => void;
+  openTask: (t?: Task | null, date?: string) => void;
   saveTask: () => void;
   deleteTask: () => void;
   openLink: (l?: Link | null) => void;
@@ -108,7 +109,7 @@ export interface GameState {
   openMoney: () => void;
   saveMoney: () => void;
   deleteLedger: (e: Ledger) => void;
-  openEvent: (e?: CalEvent | null, day?: number) => void;
+  openEvent: (e?: CalEvent | null, date?: string) => void;
   saveEvent: () => void;
   deleteEvent: () => void;
   openGroup: (g?: Group | null) => void;
@@ -118,7 +119,7 @@ export interface GameState {
   // ── navigation ──
   setScreen: (screen: ScreenId) => void;
   setSlot: (slot: number) => void;
-  setCalDay: (day: number) => void;
+  setCalDate: (date: string) => void;
   select: (id: number) => void;
   closeLink: () => void;
   toggleMenu: () => void;
@@ -165,7 +166,7 @@ export const useStore = create<GameState>()(
   slamSeq: 0,
   toast: null,
   toastSeq: 0,
-  calDay: TODAY,
+  calDate: TODAY_ISO,
   sheet: null,
   form: {},
   authed: false,
@@ -185,7 +186,7 @@ export const useStore = create<GameState>()(
   statOf: (id) => get().stats.find((s) => s.id === id),
   linkOf: (id) => (id == null ? undefined : get().links.find((l) => l.id === id)),
   slotSpent: (slot) =>
-    get().tasks.some((t) => t.day === TODAY && t.slot === slot && t.done),
+    get().tasks.some((t) => t.date === TODAY_ISO && t.slot === slot && t.done),
 
   flash: (big, small) => {
     set((s) => ({ toast: { big, small }, toastSeq: s.toastSeq + 1 }));
@@ -235,7 +236,7 @@ export const useStore = create<GameState>()(
       newRank = rank;
       who = l.name.toUpperCase();
       reward = l.reward;
-      return { ...l, pts: Math.max(0, pts), rank, seen: delta > 0 ? 'today' : l.seen };
+      return { ...l, pts: Math.max(0, pts), rank, lastSeen: delta > 0 ? TODAY_ISO : l.lastSeen };
     });
     set({ links: next });
     if (leveled) set((s) => ({ slam: { who, head: 'BOND DEEPENED', rank: newRank, line: reward }, slamSeq: s.slamSeq + 1 }));
@@ -245,14 +246,14 @@ export const useStore = create<GameState>()(
   completeTask: (t) => {
     const { settings, slotSpent } = get();
     const lock = settings.slotLock;
-    if (t.done || (lock && t.day === TODAY && slotSpent(t.slot))) return;
+    if (t.done || (lock && t.date === TODAY_ISO && slotSpent(t.slot))) return;
     set((s) => ({ tasks: s.tasks.map((x) => (x.id === t.id ? { ...x, done: true } : x)) }));
     get().adjustStat(t.stat, t.amt);
     if (t.yen) {
       set((s) => ({
         wallet: s.wallet + t.yen,
         ledger: [
-          { id: uid('t'), label: t.title, amount: t.yen, cat: t.yen > 0 ? 'WAGE' : 'FOOD', day: t.day, fromTask: t.id },
+          { id: uid('t'), label: t.title, amount: t.yen, cat: t.yen > 0 ? 'WAGE' : 'FOOD', date: TODAY_ISO, fromTask: t.id },
           ...s.ledger,
         ],
       }));
@@ -265,7 +266,7 @@ export const useStore = create<GameState>()(
       const st = get().statOf(t.stat);
       get().flash('+' + t.amt, (st?.name ?? '') + (t.yen ? ' · ' + yen(t.yen) : ''));
     }
-    if (lock && t.day === TODAY && t.slot < 2) {
+    if (lock && t.date === TODAY_ISO && t.slot < 2) {
       setTimeout(() => set({ slot: t.slot + 1 }), 900);
     }
   },
@@ -306,7 +307,7 @@ export const useStore = create<GameState>()(
   addLedger: (label, amount, cat) =>
     set((s) => ({
       wallet: s.wallet + amount,
-      ledger: [{ id: uid('m'), label, amount, cat, day: TODAY }, ...s.ledger],
+      ledger: [{ id: uid('m'), label, amount, cat, date: TODAY_ISO }, ...s.ledger],
     })),
 
   addBond: (name, role) => {
@@ -320,7 +321,6 @@ export const useStore = create<GameState>()(
           role: role || 'No label yet',
           rank: 1,
           pts: 0,
-          seen: 'new',
           reward: 'You have not been around each other long enough to know what this unlocks.',
           beats: [{ when: 'NEW', text: 'The bond starts here. Spend time to write its history.' }],
         },
@@ -331,7 +331,7 @@ export const useStore = create<GameState>()(
 
   addBeat: (linkId, text, pts) => {
     set((s) => ({
-      links: s.links.map((l) => (l.id === linkId ? { ...l, beats: [{ when: `${MONTH_ABBR} ${TODAY}`, text }, ...l.beats] } : l)),
+      links: s.links.map((l) => (l.id === linkId ? { ...l, beats: [{ when: shortDate(TODAY_ISO), text }, ...l.beats] } : l)),
     }));
     if (pts) get().adjustLink(linkId, pts);
   },
@@ -352,14 +352,14 @@ export const useStore = create<GameState>()(
 
   setF: (patch) => set((s) => ({ form: { ...s.form, ...patch } })),
 
-  openTask: (t, day) => {
+  openTask: (t, date) => {
     set({
       sheet: 'task',
       menuOpen: false,
       selId: null,
       form: t
-        ? { id: t.id, title: t.title, sub: t.sub, slot: t.slot, time: t.time ?? '', stat: t.stat, amt: t.amt, linkIds: [...t.linkIds], yen: t.yen ? String(Math.abs(t.yen)) : '', yenDir: t.yen < 0 ? -1 : 1, day: t.day, done: t.done }
-        : { id: null, title: '', sub: '', slot: get().slot, time: '', stat: 'kno', amt: 2, linkIds: [], yen: '', yenDir: -1, day: day || TODAY, done: false },
+        ? { id: t.id, title: t.title, sub: t.sub, slot: t.slot, time: t.time ?? '', stat: t.stat, amt: t.amt, linkIds: [...t.linkIds], yen: t.yen ? String(Math.abs(t.yen)) : '', yenDir: t.yen < 0 ? -1 : 1, date: t.date, done: t.done }
+        : { id: null, title: '', sub: '', slot: get().slot, time: '', stat: 'kno', amt: 2, linkIds: [], yen: '', yenDir: -1, date: date || TODAY_ISO, done: false },
     });
   },
 
@@ -377,17 +377,17 @@ export const useStore = create<GameState>()(
       amt: f.amt ?? 2,
       linkIds: f.linkIds ?? [],
       yen: y,
-      day: f.day ?? TODAY,
+      date: f.date ?? TODAY_ISO,
     };
     set((s) => ({
       sheet: null,
       screen: f.id ? s.screen : 'home',
-      slot: data.day === TODAY ? data.slot : s.slot,
+      slot: data.date === TODAY_ISO ? data.slot : s.slot,
       tasks: f.id
         ? s.tasks.map((t) => (t.id === f.id ? { ...t, ...data } : t))
         : [...s.tasks, { id: uid('t'), done: false, ...data }],
     }));
-    get().flash(f.id ? '✎' : '+', (f.id ? 'TASK UPDATED' : 'TASK ADDED') + ` · ${MONTH_ABBR} ` + data.day);
+    get().flash(f.id ? '✎' : '+', (f.id ? 'TASK UPDATED' : 'TASK ADDED') + ' · ' + shortDate(data.date));
   },
 
   deleteTask: () => {
@@ -429,8 +429,7 @@ export const useStore = create<GameState>()(
               role: (f.role ?? '').trim() || 'No label yet',
               rank: f.rank ?? 1,
               pts: 0,
-              seen: 'new',
-              reward: 'You have not been around each other long enough to know what this unlocks.',
+                  reward: 'You have not been around each other long enough to know what this unlocks.',
               beats: [{ when: 'NEW', text: 'The bond starts here. Spend time to write its history.' }],
             },
           ],
@@ -489,7 +488,7 @@ export const useStore = create<GameState>()(
     set((s) => ({
       sheet: null,
       wallet: s.wallet + signed,
-      ledger: [{ id: uid('m'), label: f.label!.trim(), amount: signed, cat: f.cat ?? 'FOOD', day: TODAY }, ...s.ledger],
+      ledger: [{ id: uid('m'), label: f.label!.trim(), amount: signed, cat: f.cat ?? 'FOOD', date: TODAY_ISO }, ...s.ledger],
     }));
     get().flash(yen(signed), 'RECORDED');
   },
@@ -499,14 +498,14 @@ export const useStore = create<GameState>()(
     get().flash('✕', 'ENTRY REMOVED');
   },
 
-  openEvent: (e, day) => {
+  openEvent: (e, date) => {
     set({
       sheet: 'event',
       menuOpen: false,
       selId: null,
       form: e
-        ? { id: e.id, title: e.title, sub: e.note, time: e.time, kind: e.kind, day: e.day }
-        : { id: null, title: '', sub: '', time: '', kind: 'EXAM', day: day || TODAY },
+        ? { id: e.id, title: e.title, sub: e.note, time: e.time, kind: e.kind, date: e.date }
+        : { id: null, title: '', sub: '', time: '', kind: 'EXAM', date: date || TODAY_ISO },
     });
   },
 
@@ -518,17 +517,17 @@ export const useStore = create<GameState>()(
       note: (f.sub ?? '').trim(),
       time: (f.time ?? '').trim() || '—',
       kind: (f.kind as CalEvent['kind']) || 'EXAM',
-      day: f.day ?? TODAY,
+      date: f.date ?? TODAY_ISO,
     };
     set((s) => ({
       sheet: null,
       screen: 'cal',
-      calDay: data.day,
+      calDate: data.date,
       events: f.id
         ? s.events.map((e) => (e.id === f.id ? { ...e, ...data } : e))
         : [...s.events, { id: uid('e'), ...data }],
     }));
-    get().flash(f.id ? '✎' : '+', (f.id ? 'EVENT UPDATED' : (data.kind === 'EXAM' ? 'EXAM' : data.kind === 'DUE' ? 'DEADLINE' : 'EVENT') + ' ADDED') + ` · ${MONTH_ABBR} ` + data.day);
+    get().flash(f.id ? '✎' : '+', (f.id ? 'EVENT UPDATED' : (data.kind === 'EXAM' ? 'EXAM' : data.kind === 'DUE' ? 'DEADLINE' : 'EVENT') + ' ADDED') + ' · ' + shortDate(data.date));
   },
 
   deleteEvent: () => {
@@ -539,7 +538,7 @@ export const useStore = create<GameState>()(
 
   setScreen: (screen) => set({ screen, menuOpen: false, selId: null }),
   setSlot: (slot) => set({ slot }),
-  setCalDay: (calDay) => set({ calDay }),
+  setCalDate: (calDate) => set({ calDate }),
   select: (id) => set({ selId: id }),
   closeLink: () => set({ selId: null }),
   toggleMenu: () => set((s) => ({ menuOpen: !s.menuOpen })),
@@ -555,7 +554,9 @@ export const useStore = create<GameState>()(
     if (get().syncStatus !== syncStatus) set({ syncStatus });
   },
 
-  hydrate: (data) =>
+  hydrate: (raw) => {
+    // Cloud copies may predate the current data shape.
+    const data = migrateData(raw as Record<string, unknown>) as unknown as Partial<PersistedData>;
     set({
       wallet: data.wallet ?? 0,
       ledger: data.ledger ?? [],
@@ -566,7 +567,8 @@ export const useStore = create<GameState>()(
       events: data.events ?? [],
       journal: data.journal ?? [],
       settings: { ...DEFAULT_SETTINGS, ...(data.settings ?? {}) },
-    }),
+    });
+  },
 
   reset: () =>
     set({
@@ -578,7 +580,7 @@ export const useStore = create<GameState>()(
       toast: null,
       sheet: null,
       form: {},
-      calDay: TODAY,
+      calDate: TODAY_ISO,
       wallet: SEED_WALLET,
       ledger: SEED_LEDGER,
       stats: SEED_STATS,
@@ -592,7 +594,9 @@ export const useStore = create<GameState>()(
     }),
     {
       name: 'plt-storage-v1',
-      version: 1,
+      // v2: full ISO dates on records + lastSeen on bonds (see ./migrate).
+      version: 2,
+      migrate: (persisted) => migrateData(persisted as Record<string, unknown>) as unknown as GameState,
       storage: createJSONStorage(() => AsyncStorage),
       // Only the data slice is persisted locally — never transient UI/session.
       partialize: (s) => ({

@@ -9,7 +9,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { signOut } from 'firebase/auth';
 import { auth } from '../firebase';
 import { yen } from '../data/seed';
-import { DATE_MMDD, DAY_OF_YEAR, TODAY, YEAR_LEN } from '../logic/clock';
+import { DATE_MMDD, DAY_OF_YEAR, TODAY_ISO, YEAR_LEN } from '../logic/clock';
 import type { ScreenId } from '../types';
 import { useStore } from '../store/useStore';
 import { C, FONT } from '../theme';
@@ -71,7 +71,7 @@ export function CommandMenu() {
   const userEmail = useStore((s) => s.userEmail);
   const openAuth = useStore((s) => s.openAuth);
 
-  const todays = tasks.filter((t) => t.day === TODAY);
+  const todays = tasks.filter((t) => t.date === TODAY_ISO);
   const doneToday = todays.filter((t) => t.done).length;
 
   const band = useProgress(0, 420);

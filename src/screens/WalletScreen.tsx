@@ -6,7 +6,7 @@
 import React, { useCallback, useMemo } from 'react';
 import { FlatList, Pressable, Text, View } from 'react-native';
 import { CATS, yen } from '../data/seed';
-import { MONTH_ABBR, MONTH_FULL } from '../logic/clock';
+import { MONTH_FULL, shortDate } from '../logic/clock';
 import { useStore } from '../store/useStore';
 import { C, FONT, SCREEN_PAD } from '../theme';
 import { AngledCard } from '../components/AngledCard';
@@ -25,7 +25,7 @@ function LedgerRow({ e, onDelete }: { e: Ledger; onDelete: () => void }) {
           <View style={{ backgroundColor: col, paddingHorizontal: 5, paddingVertical: 1 }}>
             <Text style={{ fontFamily: FONT.monoB, fontSize: 8, letterSpacing: 0.8, color: C.ink }}>{e.cat}</Text>
           </View>
-          <Text style={{ fontFamily: FONT.mono, fontSize: 8, color: C.muted2 }}>{MONTH_ABBR} {e.day}</Text>
+          <Text style={{ fontFamily: FONT.mono, fontSize: 8, color: C.muted2 }}>{shortDate(e.date)}</Text>
         </View>
       </View>
       <Text style={{ fontFamily: FONT.anton, fontSize: 17, color: col, transform: [{ skewX: '-7deg' }] }}>{yen(e.amount)}</Text>

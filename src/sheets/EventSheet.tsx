@@ -1,16 +1,16 @@
 // ─────────────────────────────────────────────────────────────
 // EVENT SHEET — create / edit a calendar marker: an EXAM, a
-// DEADLINE, or a general EVENT on a given day.
+// DEADLINE, or a general EVENT on a given date.
 // ─────────────────────────────────────────────────────────────
 import React from 'react';
 import { Text, useWindowDimensions, View } from 'react-native';
 import { EVENT_KINDS } from '../data/seed';
-import { DAYS_IN_MONTH, MONTH_ABBR } from '../logic/clock';
+import { shortDate, TODAY_ISO } from '../logic/clock';
 import { useStore } from '../store/useStore';
 import { C, FONT } from '../theme';
 import { BottomSheet } from '../components/Sheet';
 import { AnimatedPressable, Chip } from '../components/bits';
-import { FieldLabel, Stepper, TextField } from '../components/form';
+import { DateStepper, FieldLabel, TextField } from '../components/form';
 import { Halftone, usePress } from '../components/primitives';
 
 export function EventSheet() {
@@ -24,7 +24,7 @@ export function EventSheet() {
   const editing = !!form.id;
   const title = form.title ?? '';
   const valid = title.trim().length > 0;
-  const day = form.day ?? 1;
+  const date = form.date ?? TODAY_ISO;
   const kind = form.kind ?? 'EXAM';
   const headerCol = EVENT_KINDS.find((k) => k.id === kind)?.col ?? C.red;
 
@@ -37,7 +37,7 @@ export function EventSheet() {
         <Text style={{ fontFamily: FONT.anton, fontSize: 24, color: C.white, transform: [{ skewX: '-8deg' }], textShadowColor: C.ink, textShadowOffset: { width: 3, height: 3 }, textShadowRadius: 0 }}>
           {editing ? 'EDIT EVENT' : 'NEW EVENT'}
         </Text>
-        <Text style={{ fontFamily: FONT.monoB, fontSize: 9, letterSpacing: 1.4, color: C.ink }}>{MONTH_ABBR} {day}</Text>
+        <Text style={{ fontFamily: FONT.monoB, fontSize: 9, letterSpacing: 1.4, color: C.ink }}>{shortDate(date)}</Text>
       </View>
     </View>
   );
@@ -71,9 +71,7 @@ export function EventSheet() {
 
         <View>
           <FieldLabel>DAY</FieldLabel>
-          <Stepper onDown={() => setF({ day: Math.max(1, day - 1) })} onUp={() => setF({ day: Math.min(DAYS_IN_MONTH, day + 1) })}>
-            <Text style={{ fontFamily: FONT.anton, fontSize: 20, color: C.white }}>{MONTH_ABBR} {day}</Text>
-          </Stepper>
+          <DateStepper date={date} onChange={(d) => setF({ date: d })} />
         </View>
 
         {!valid ? <Text style={{ fontFamily: FONT.mono, fontSize: 10, letterSpacing: 1, color: C.red }}>▸ GIVE THE EVENT A NAME</Text> : null}

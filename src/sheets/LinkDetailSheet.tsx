@@ -7,6 +7,7 @@ import React from 'react';
 import { Pressable, Text, useWindowDimensions, View } from 'react-native';
 import Svg, { Defs, Pattern, Rect } from 'react-native-svg';
 import { need } from '../logic/progression';
+import { seenLabel } from '../logic/seen';
 import { useStore } from '../store/useStore';
 import { C, FONT, osw, TINTS } from '../theme';
 import { AngledCard } from '../components/AngledCard';
@@ -86,7 +87,7 @@ export function LinkDetailSheet() {
           <Text style={{ fontFamily: FONT.mono, fontSize: 7, color: tintMeta }}>PORTRAIT</Text>
         </View>
         <View style={{ flex: 1, minWidth: 0 }}>
-          <Text style={{ fontFamily: FONT.monoB, fontSize: 8, letterSpacing: 2, color: tintMeta }}>LAST SEEN · {l.seen.toUpperCase()}</Text>
+          <Text style={{ fontFamily: FONT.monoB, fontSize: 8, letterSpacing: 2, color: tintMeta }}>LAST SEEN · {seenLabel(l).toUpperCase()}</Text>
           <Text style={{ fontFamily: FONT.anton, fontSize: 26, lineHeight: 32, color: C.white, marginTop: 3, textShadowColor: C.ink, textShadowOffset: { width: 3, height: 3 }, textShadowRadius: 0 }}>{l.name}</Text>
           <Text style={{ fontFamily: osw(400), fontSize: 12, color: tintMeta, marginTop: 3, lineHeight: 15 }}>{l.role}</Text>
           <View style={{ alignSelf: 'flex-start', marginTop: 8, backgroundColor: C.ink, paddingHorizontal: 11, paddingTop: 3, paddingBottom: 5, transform: [{ skewX: '-10deg' }] }}>

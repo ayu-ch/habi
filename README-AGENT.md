@@ -92,6 +92,5 @@ To lock the Worker to just you, put your sign-in email in `ALLOWED_EMAILS` in `w
 
 ## Limits
 
-- Dates must be in the **current month**, because tasks and events store only a day-of-month. The agent will say so if you ask for something later.
 - MIC sends when you stop, not while you speak. Streaming live audio would need a different setup.
 - A chat lasts until you tap **NEW** or restart the app (and at most a day on Gemini's free tier).

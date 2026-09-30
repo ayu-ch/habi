@@ -10,7 +10,6 @@
 /** What the client sends as `state` (see src/agent/snapshot.ts in the app). */
 export interface AppState {
   today: string; // YYYY-MM-DD
-  month_days: number;
   bonds: { name: string }[];
   tasks: { id: string; done?: boolean }[];
   [k: string]: unknown;
@@ -43,7 +42,7 @@ const obj = (properties: ToolDef['parameters']['properties']): ToolDef['paramete
   required: Object.keys(properties),
 });
 
-const date = { type: 'string', description: 'YYYY-MM-DD. Must be in the current month.' };
+const date = { type: 'string', description: 'YYYY-MM-DD.' };
 const people = { type: 'array', items: { type: 'string' }, description: 'Exact bond names from app_state (or ones proposed with add_bond this turn). Empty if nobody.' };
 
 export const TOOLS: ToolDef[] = [
@@ -153,6 +152,14 @@ export const TOOLS: ToolDef[] = [
   },
 ];
 
+/** UTC ms for a real "YYYY-MM-DD" date, or null (rejects 2026-02-31). */
+function realDate(s: string): number | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (!m) return null;
+  const t = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return new Date(t).toISOString().slice(0, 10) === s ? t : null;
+}
+
 /** Tool name without a namespace some models add ("default_api:add_task" → "add_task"). */
 export const toolName = (name: string) => name.replace(/^.*:/, '');
 
@@ -208,11 +215,10 @@ export function check(name: string, input: Record<string, unknown>, state: AppSt
 
   if ('date' in input) {
     const d = String(input.date);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return `Bad date "${d}"; use YYYY-MM-DD.`;
-    const day = Number(d.slice(8));
-    if (d.slice(0, 7) !== state.today.slice(0, 7) || day < 1 || day > state.month_days) {
-      return `${d} is outside the current month (${state.today.slice(0, 7)}). The app only plans within this month — tell the user.`;
-    }
+    const t = realDate(d);
+    if (t === null) return `Bad date "${d}"; use a real YYYY-MM-DD date.`;
+    const span = (t - (realDate(state.today) ?? t)) / 86_400_000;
+    if (span < -366 || span > 731) return `${d} is too far from today (${state.today}); ask the user to confirm the date.`;
   }
   if ('time' in input && input.time !== '' && !/^([01]\d|2[0-3]):[0-5]\d$/.test(String(input.time))) {
     return `Bad time "${String(input.time)}"; use 24h "HH:MM" or "".`;
