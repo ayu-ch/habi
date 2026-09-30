@@ -53,8 +53,14 @@ export const useAgent = create<AgentState>()((set, get) => {
       ? [get().lastSuggestions, 'The user has not reviewed your latest proposals yet.'].filter(Boolean).join('\n')
       : get().lastSuggestions;
 
-    const at = get().items.length; // index of this message's bubble
     set((s) => ({ busy: true, error: null, items: [...s.items, bubble] }));
+
+    // Voice: fetch the bubble's transcript alongside the reply; never wait for it.
+    if ('audio' in message) {
+      callWorker<{ text: string }>('/transcribe', { audio: message.audio }, 60_000)
+        .then(({ text }) => set((s) => ({ items: s.items.map((it) => (it === bubble ? { ...it, text } : it)) }))) // same bubble, even after NEW
+        .catch((e) => reportError(e, 'transcript'));
+    }
     try {
       const data = await call({
         ...message,
@@ -70,7 +76,7 @@ export const useAgent = create<AgentState>()((set, get) => {
         pending: data.pending ?? [],
         lastSuggestions: null,
         items: [
-          ...s.items.map((it, i) => (i === at && bubble.voice != null ? { ...it, text: data.heard ?? '' } : it)),
+          ...s.items,
           proposals.length
             ? { role: 'agent', text: data.reply, proposals, picks: proposals.map(() => true), status: 'pending' }
             : { role: 'agent', text: data.reply },

@@ -1,10 +1,10 @@
 // ─────────────────────────────────────────────────────────────
 // Speech-to-text for the chat bubble of a voice message. The agent hears
-// the audio itself; this runs alongside it only so the chat can show
-// what you said, so it adds no waiting.
+// the audio itself; the app calls this separately, at the same time, only
+// so the chat can show what you said — the reply never waits for it.
 // ─────────────────────────────────────────────────────────────
 import { GoogleGenAI } from '@google/genai';
-import { geminiStatus, MODEL, textOf } from './gemini';
+import { fastestThinking, geminiStatus, TRANSCRIBE_MODEL, textOf } from './gemini';
 
 const INSTRUCTION =
   'Transcribe the speech in this recording exactly as spoken, in the language spoken. ' +
@@ -15,14 +15,13 @@ const INSTRUCTION =
 export async function transcribe(ai: GoogleGenAI, audio: { data: string; mimeType: string }): Promise<string> {
   try {
     const it = await ai.interactions.create({
-      model: MODEL,
+      model: TRANSCRIBE_MODEL,
       store: false, // one-off: nothing to continue later
       input: [
         { type: 'text', text: INSTRUCTION },
         { type: 'audio', data: audio.data, mime_type: audio.mimeType },
       ],
-      // gemini-3.8-flash supports low/medium/high thinking (no 'minimal').
-      generation_config: { thinking_level: 'low' },
+      generation_config: { thinking_level: fastestThinking(TRANSCRIBE_MODEL) },
     });
     return textOf(it);
   } catch (e) {

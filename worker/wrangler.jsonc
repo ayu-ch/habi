@@ -10,6 +10,8 @@
     // Not secret — the same ID is in the app's Firebase config.
     "FIREBASE_PROJECT_ID": "habi-82ac6",
     // Optional: restrict to your sign-in email(s), comma-separated. Empty = any signed-in user.
-    "ALLOWED_EMAILS": ""
+    "ALLOWED_EMAILS": "",
+    // Talk agent model. gemini-3.5-flash-lite is fastest; gemini-3.8-flash is smarter but slower.
+    "AGENT_MODEL": "gemini-3.5-flash-lite"
   }
 }

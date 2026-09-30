@@ -6,12 +6,15 @@
 //
 //   POST /classify   { title, detail } → Jev task auto-fill
 //   POST /agent      { session, text | audio, state, lastSuggestions, pending } → talk agent (Gemini)
+//   POST /transcribe { audio: { data, mimeType } } → transcript for a voice bubble (Gemini)
 //
 // Secrets:  npx wrangler secret put TYPESAFE_API_KEY
 //           npx wrangler secret put GEMINI_API_KEY
 // ─────────────────────────────────────────────────────────────
+import { GoogleGenAI } from '@google/genai';
 import { runAgent, type AgentRequest } from './agent';
-import { AgentError } from './gemini';
+import { AgentError, checkAudio, DEFAULT_AGENT_MODEL } from './gemini';
+import { transcribe } from './transcribe';
 import { verifyIdToken } from './auth';
 import { classifyTask, JevError, MAX_TEXT } from './jev';
 
@@ -19,6 +22,8 @@ export interface Env {
   FIREBASE_PROJECT_ID: string;
   /** Optional comma-separated allow-list of sign-in emails. Empty = any signed-in user. */
   ALLOWED_EMAILS?: string;
+  /** Gemini model for the talk agent (default gemini-3.8-flash). */
+  AGENT_MODEL?: string;
   TYPESAFE_API_KEY?: string;
   GEMINI_API_KEY?: string;
 }
@@ -46,7 +51,22 @@ async function classify(req: Request, env: Env): Promise<Response> {
 async function agent(req: Request, env: Env): Promise<Response> {
   if (!env.GEMINI_API_KEY) return fail(501, 'not-found', 'Gemini key not set on the Worker.');
   try {
-    return json(await runAgent((await req.json()) as AgentRequest, env.GEMINI_API_KEY));
+    return json(await runAgent((await req.json()) as AgentRequest, env.GEMINI_API_KEY, env.AGENT_MODEL || DEFAULT_AGENT_MODEL));
+  } catch (e) {
+    if (e instanceof AgentError) return fail(e.status, e.code, e.message);
+    throw e;
+  }
+}
+
+async function speech(req: Request, env: Env): Promise<Response> {
+  if (!env.GEMINI_API_KEY) return fail(501, 'not-found', 'Gemini key not set on the Worker.');
+  const body = (await req.json()) as { audio?: { data?: unknown; mimeType?: unknown } };
+  try {
+    const audio = checkAudio(body.audio ?? {});
+    const started = Date.now();
+    const text = await transcribe(new GoogleGenAI({ apiKey: env.GEMINI_API_KEY }), audio);
+    console.log('transcribe timing', `${Date.now() - started}ms`);
+    return json({ text });
   } catch (e) {
     if (e instanceof AgentError) return fail(e.status, e.code, e.message);
     throw e;
@@ -56,6 +76,7 @@ async function agent(req: Request, env: Env): Promise<Response> {
 const ROUTES: Record<string, (req: Request, env: Env) => Promise<Response>> = {
   '/classify': classify,
   '/agent': agent,
+  '/transcribe': speech,
 };
 
 export default {

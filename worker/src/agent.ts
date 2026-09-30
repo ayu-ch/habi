@@ -7,8 +7,8 @@
 // it as a card and applies it only after the user confirms.
 //
 // Built for speed — usually ONE model call per message:
-//  • Voice goes straight to the agent (Gemini understands audio), with a
-//    transcript for the chat bubble made in parallel.
+//  • Voice goes straight to the agent (Gemini understands audio). The
+//    app fetches a transcript for the chat bubble separately (/transcribe).
 //  • Valid proposals don't need another model call just to be
 //    acknowledged: their "queued for confirmation" results are returned
 //    as `pending` and delivered with the NEXT message. Only if a call is
@@ -17,10 +17,9 @@
 // only keeps the session id (and the pending call ids).
 // ─────────────────────────────────────────────────────────────
 import { GoogleGenAI } from '@google/genai';
-import { AgentError, checkAudio, geminiStatus, MODEL, textOf, type Interaction, type Step } from './gemini';
+import { AgentError, checkAudio, fastestThinking, geminiStatus, textOf, type Interaction, type Step } from './gemini';
 import { SYSTEM } from './prompt';
 import { AppState, check, normalize, TOOLS } from './tools';
-import { transcribe } from './transcribe';
 
 const MAX_ROUNDS = 4; // model calls per user message (only >1 when a call needs fixing)
 const MAX_TEXT = 4000;
@@ -52,7 +51,7 @@ const TOOL_DEFS = TOOLS.map((t) => ({ type: 'function' as const, ...t }));
 
 const queued = (p: PendingCall): Step => ({ type: 'function_result', call_id: p.call_id, name: p.name, result: QUEUED });
 
-export async function runAgent(req: AgentRequest, apiKey: string) {
+export async function runAgent(req: AgentRequest, apiKey: string, model: string) {
   const { session, state, lastSuggestions } = req;
   const text = typeof req.text === 'string' ? req.text.trim() : '';
   const audio = req.audio ? checkAudio(req.audio) : null;
@@ -64,8 +63,8 @@ export async function runAgent(req: AgentRequest, apiKey: string) {
   }
 
   const ai = new GoogleGenAI({ apiKey });
-  // Transcript for the chat bubble, in parallel with the agent.
-  const heard = audio ? transcribe(ai, audio) : Promise.resolve('');
+  const t0 = Date.now();
+  const timings: string[] = []; // logged per request, to see where the time goes
 
   const context = [
     `<app_state>\n${JSON.stringify(state)}\n</app_state>`,
@@ -92,12 +91,12 @@ export async function runAgent(req: AgentRequest, apiKey: string) {
   const create = (steps: Step[], toolChoice: 'auto' | 'none') =>
     // Tools and system instruction are per-interaction, so they're sent every time.
     ai.interactions.create({
-      model: MODEL,
+      model,
       system_instruction: SYSTEM,
       tools: TOOL_DEFS,
       input: steps,
       previous_interaction_id: previous,
-      generation_config: { thinking_level: 'low', tool_choice: toolChoice },
+      generation_config: { thinking_level: fastestThinking(model), tool_choice: toolChoice },
     });
 
   /** One model call for `round`, mapping SDK errors to AgentErrors. */
@@ -132,8 +131,11 @@ export async function runAgent(req: AgentRequest, apiKey: string) {
   };
 
   for (let round = 0; round < MAX_ROUNDS; round++) {
+    const started = Date.now();
     const it = await step(round);
     previous = it.id;
+    const nCalls = (it.steps ?? []).filter((s) => s.type === 'function_call').length;
+    timings.push(`round ${round} ${Date.now() - started}ms (${nCalls} calls${round === 0 && owed.length ? `, ${owed.length} owed sent` : ''})`);
 
     if (it.status === 'failed' || it.status === 'cancelled') {
       console.error('Gemini interaction failed', it.status, JSON.stringify(it.errors ?? []));
@@ -168,13 +170,15 @@ export async function runAgent(req: AgentRequest, apiKey: string) {
       break;
     }
     input = results; // let the model correct the bad calls
+    timings.push(`round ${round} had invalid calls → retry`);
   }
+
+  console.log('agent timing', `${model} ${audio ? 'voice' : 'text'} total ${Date.now() - t0}ms`, timings.join(' | '));
 
   return {
     reply: replyParts.join('\n\n') || (proposals.length ? 'Here’s what I’ve got — confirm below.' : '…'),
     proposals,
     session: previous,
     pending,
-    heard: await heard,
   };
 }

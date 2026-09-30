@@ -3,7 +3,16 @@
 // ─────────────────────────────────────────────────────────────
 import { ApiError, GoogleGenAI } from '@google/genai';
 
-export const MODEL = 'gemini-3.8-flash';
+/** Default agent model; override with the AGENT_MODEL var in wrangler.jsonc. */
+export const DEFAULT_AGENT_MODEL = 'gemini-3.8-flash';
+/** Transcripts only label the chat bubble, so use the fastest model. */
+export const TRANSCRIBE_MODEL = 'gemini-3.5-flash-lite';
+
+/**
+ * Lowest thinking level a model supports. Flash-Lite allows 'minimal';
+ * gemini-3.8/3.7-flash start at 'low' (https://ai.google.dev/gemini-api/docs/thinking).
+ */
+export const fastestThinking = (model: string) => (model.includes('flash-lite') ? 'minimal' : 'low');
 
 /** Audio formats the app may send (the app records m4a). */
 export const AUDIO_TYPES = ['audio/m4a', 'audio/aac', 'audio/mp4', 'audio/wav', 'audio/webm'];
