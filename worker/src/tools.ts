@@ -153,6 +153,17 @@ export const TOOLS: ToolDef[] = [
   },
 ];
 
+/** Tool name without a namespace some models add ("default_api:add_task" → "add_task"). */
+export const toolName = (name: string) => name.replace(/^.*:/, '');
+
+/** The slot a clock time falls in: morning before 12 (incl. before 06), afternoon 12–18, evening 18+. */
+export function slotOf(time: string): string | null {
+  const m = /^([01]\d|2[0-3]):[0-5]\d$/.exec(time);
+  if (!m) return null;
+  const h = Number(m[1]);
+  return h < 12 ? 'morning' : h < 18 ? 'afternoon' : 'evening';
+}
+
 /** Fill in fields the model omitted ("" / 0 / []), so the app always gets complete inputs. */
 export function normalize(name: string, args: Record<string, unknown>): Record<string, unknown> {
   const def = TOOLS.find((t) => t.name === name);
@@ -171,6 +182,11 @@ export function normalize(name: string, args: Record<string, unknown>): Record<s
     else out[key] = v == null ? '' : String(v);
   }
   if (name === 'add_task' && !out.effort) out.effort = 2;
+  // A clock time decides the slot, whatever the model said (19:00 is evening).
+  if ((name === 'add_task' || name === 'edit_task') && typeof out.time === 'string') {
+    const slot = slotOf(out.time);
+    if (slot) out.slot = slot;
+  }
   return out;
 }
 

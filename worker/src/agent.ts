@@ -19,7 +19,7 @@
 import { GoogleGenAI } from '@google/genai';
 import { AgentError, checkAudio, fastestThinking, geminiStatus, textOf, type Interaction, type Step } from './gemini';
 import { SYSTEM } from './prompt';
-import { AppState, check, normalize, TOOLS } from './tools';
+import { AppState, check, normalize, toolName, TOOLS } from './tools';
 
 const MAX_ROUNDS = 4; // model calls per user message (only >1 when a call needs fixing)
 const MAX_TEXT = 4000;
@@ -87,6 +87,7 @@ export async function runAgent(req: AgentRequest, apiKey: string, model: string)
   const newBonds = new Set<string>();
   const replyParts: string[] = [];
   let pending: PendingCall[] = [];
+  let failures = 0; // rejected tool calls this turn
 
   const create = (steps: Step[], toolChoice: 'auto' | 'none') =>
     // Tools and system instruction are per-interaction, so they're sent every time.
@@ -151,16 +152,18 @@ export async function runAgent(req: AgentRequest, apiKey: string, model: string)
     const results: Step[] = [];
     let anyInvalid = false;
     for (const c of calls) {
-      const args = normalize(c.name, c.arguments ?? {});
-      const err = check(c.name, args, state, newBonds);
+      const name = toolName(c.name);
+      const args = normalize(name, c.arguments ?? {});
+      const err = check(name, args, state, newBonds);
       if (err) {
         anyInvalid = true;
+        failures++;
         console.warn('invalid call', c.name, JSON.stringify(c.arguments ?? {}).slice(0, 300), '→', err);
         results.push({ type: 'function_result', call_id: c.id, name: c.name, is_error: true, result: err });
         continue;
       }
-      if (c.name === 'add_bond') newBonds.add(String(args.name).toLowerCase());
-      proposals.push({ id: c.id, name: c.name, input: args });
+      if (name === 'add_bond') newBonds.add(String(args.name).toLowerCase());
+      proposals.push({ id: c.id, name, input: args });
       results.push(queued({ call_id: c.id, name: c.name }));
     }
 
@@ -176,8 +179,12 @@ export async function runAgent(req: AgentRequest, apiKey: string, model: string)
 
   console.log('agent timing', `${model} ${audio ? 'voice' : 'text'} total ${Date.now() - t0}ms`, timings.join(' | '));
 
+  // If every attempt was rejected, don't pass on text that may claim success.
+  const gaveUp = failures > 0 && !proposals.length;
   return {
-    reply: replyParts.join('\n\n') || (proposals.length ? 'Here’s what I’ve got — confirm below.' : '…'),
+    reply: gaveUp
+      ? 'I couldn’t turn that into a change — nothing was added. Could you say it again, a bit differently?'
+      : replyParts.join('\n\n') || (proposals.length ? 'Here’s what I’ve got — confirm below.' : '…'),
     proposals,
     session: previous,
     pending,
