@@ -7,7 +7,7 @@ import { ScrollView, Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import Svg, { Defs, Pattern, Rect } from 'react-native-svg';
 import { need } from '../logic/progression';
-import { isStale } from '../logic/ui';
+import { isStale, seenLabel } from '../logic/seen';
 import { useStore } from '../store/useStore';
 import { C, EASE, FONT, osw, SCREEN_PAD, TINTS } from '../theme';
 import { AngledCard } from '../components/AngledCard';
@@ -65,7 +65,7 @@ const LinkCard = React.memo(function LinkCard({ l, disp, onOpen }: { l: Link; di
           </View>
           <View style={{ width: 54, alignItems: 'center', justifyContent: 'center', gap: 3, backgroundColor: 'rgba(255,255,255,0.05)' }}>
             <Text style={{ fontFamily: FONT.anton, fontSize: 16, color: disp.statusCol, transform: [{ skewX: '-7deg' }] }}>{disp.pctStr}</Text>
-            <Text style={{ fontFamily: FONT.mono, fontSize: 7, color: C.muted, textAlign: 'center', lineHeight: 9 }}>{l.seen}</Text>
+            <Text style={{ fontFamily: FONT.mono, fontSize: 7, color: C.muted, textAlign: 'center', lineHeight: 9 }}>{seenLabel(l)}</Text>
           </View>
         </AngledCard>
       </AnimatedPressable>
@@ -77,7 +77,7 @@ function buildDisp(l: Link, i: number, curve: number) {
   const n = need(l.rank, curve);
   const pct = Math.min(100, Math.round((l.pts / n) * 100));
   const tint = TINTS[i % TINTS.length];
-  const stale = isStale(l.seen);
+  const stale = isStale(l);
   const pipCount = Math.min(8, l.rank + 2);
   return {
     tint,

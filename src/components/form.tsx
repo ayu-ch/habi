@@ -4,6 +4,7 @@
 // ─────────────────────────────────────────────────────────────
 import React from 'react';
 import { Pressable, StyleProp, Text, TextInput, TextStyle, View, ViewStyle } from 'react-native';
+import { addDays, addMonths, shortDate, TODAY_ISO, weekdayName } from '../logic/clock';
 import { C, FONT, osw } from '../theme';
 
 export function FieldLabel({ children, style }: { children: string; style?: StyleProp<TextStyle> }) {
@@ -80,6 +81,31 @@ export function Stepper({
         {children}
       </View>
       {btn('+', onUp)}
+    </View>
+  );
+}
+
+/** Date picker for the sheets: ±1 day stepper plus week / month jumps. */
+export function DateStepper({ date, onChange }: { date: string; onChange: (date: string) => void }) {
+  const jumps = [
+    { label: '−1W', to: () => addDays(date, -7) },
+    { label: 'TODAY', to: () => TODAY_ISO },
+    { label: '+1W', to: () => addDays(date, 7) },
+    { label: '+1M', to: () => addMonths(date, 1) },
+  ];
+  return (
+    <View>
+      <Stepper onDown={() => onChange(addDays(date, -1))} onUp={() => onChange(addDays(date, 1))}>
+        <Text style={{ fontFamily: FONT.anton, fontSize: 20, color: C.white }}>{shortDate(date)}</Text>
+        <Text style={{ fontFamily: FONT.mono, fontSize: 8, letterSpacing: 1.2, color: C.muted }}>{weekdayName(date)}</Text>
+      </Stepper>
+      <View style={{ flexDirection: 'row', gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
+        {jumps.map((j) => (
+          <Pressable key={j.label} onPress={() => onChange(j.to())} accessibilityRole="button" accessibilityLabel={j.label} style={{ paddingHorizontal: 9, paddingVertical: 5, borderWidth: 1, borderColor: C.muted3 }}>
+            <Text style={{ fontFamily: FONT.monoB, fontSize: 10, color: C.muted }}>{j.label}</Text>
+          </Pressable>
+        ))}
+      </View>
     </View>
   );
 }

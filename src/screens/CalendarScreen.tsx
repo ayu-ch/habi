@@ -1,13 +1,14 @@
 // ─────────────────────────────────────────────────────────────
-// CALENDAR — the real current month grid with event dots + exam
-// hatching, a selected-day detail card, and add/edit for tasks and
-// events (exam / deadline / event).
+// CALENDAR — a month grid (‹ › to move between months) with event dots
+// + exam hatching, a selected-day detail card, and add/edit for tasks
+// and events (exam / deadline / event). The month shown is the month of
+// the selected date.
 // ─────────────────────────────────────────────────────────────
 import React, { useMemo, useState } from 'react';
 import { LayoutChangeEvent, Pressable, ScrollView, Text, View } from 'react-native';
 import Svg, { Defs, Pattern, Rect } from 'react-native-svg';
 import { SLOT_NAMES, yen } from '../data/seed';
-import { DAYS_IN_MONTH, FIRST_WEEKDAY, MONTH_ABBR, MONTH_FULL, TODAY, WEEKDAYS, weekdayOf, YEAR } from '../logic/clock';
+import { addMonths, daysInMonth, firstWeekday, isoOf, monthName, parseISO, shortDate, TODAY, TODAY_ISO, weekdayName } from '../logic/clock';
 import { useStore } from '../store/useStore';
 import { C, FONT, osw, SCREEN_PAD } from '../theme';
 import { AngledCard } from '../components/AngledCard';
@@ -34,8 +35,22 @@ export function CalendarScreen() {
   const journal = useStore((s) => s.journal);
   const links = useStore((s) => s.links);
   const removeJournal = useStore((s) => s.removeJournal);
-  const calDay = useStore((s) => s.calDay);
-  const setCalDay = useStore((s) => s.setCalDay);
+  const calDate = useStore((s) => s.calDate);
+  const setCalDate = useStore((s) => s.setCalDate);
+
+  // The month on screen is the selected date's month.
+  const sel = parseISO(calDate);
+  const viewYear = sel.getFullYear();
+  const viewMonth0 = sel.getMonth();
+  const monthDays = daysInMonth(viewYear, viewMonth0);
+  const isCurrentMonth = calDate.slice(0, 7) === TODAY_ISO.slice(0, 7);
+  /** Move a month back/forward: land on today in the current month, else on the 1st. */
+  const goMonth = (n: number) => {
+    const first = addMonths(isoOf(viewYear, viewMonth0, 1), n);
+    setCalDate(first.slice(0, 7) === TODAY_ISO.slice(0, 7) ? TODAY_ISO : first);
+  };
+  const prevLabel = monthName(parseISO(addMonths(isoOf(viewYear, viewMonth0, 1), -1)).getMonth()).slice(0, 3);
+  const nextLabel = monthName(parseISO(addMonths(isoOf(viewYear, viewMonth0, 1), 1)).getMonth()).slice(0, 3);
   const openTask = useStore((s) => s.openTask);
   const openEvent = useStore((s) => s.openEvent);
   const statOf = useStore((s) => s.statOf);
@@ -45,31 +60,34 @@ export function CalendarScreen() {
   const cell = gridW > 0 ? (gridW - 6 * 4) / 7 : 0;
 
   const cells = useMemo(() => {
-    const out: { d: number | null; exam: boolean; isToday: boolean; isSel: boolean; hasEvent: boolean; dot: string }[] = [];
-    for (let b = 0; b < FIRST_WEEKDAY; b++) out.push({ d: null, exam: false, isToday: false, isSel: false, hasEvent: false, dot: 'transparent' });
-    for (let d = 1; d <= DAYS_IN_MONTH; d++) {
-      const dayEvents = events.filter((e) => e.day === d);
-      const mine = tasks.filter((t) => t.day === d);
+    const out: { d: number | null; iso: string; past: boolean; exam: boolean; isToday: boolean; isSel: boolean; hasEvent: boolean; dot: string }[] = [];
+    for (let b = 0; b < firstWeekday(viewYear, viewMonth0); b++) out.push({ d: null, iso: '', past: false, exam: false, isToday: false, isSel: false, hasEvent: false, dot: 'transparent' });
+    for (let d = 1; d <= monthDays; d++) {
+      const iso = isoOf(viewYear, viewMonth0, d);
+      const dayEvents = events.filter((e) => e.date === iso);
+      const mine = tasks.filter((t) => t.date === iso);
       const exam = dayEvents.some((e) => e.kind === 'EXAM');
       const due = dayEvents.some((e) => e.kind === 'DUE');
       out.push({
         d,
+        iso,
+        past: iso < TODAY_ISO, // ISO dates sort as strings
         exam,
-        isToday: d === TODAY,
-        isSel: d === calDay,
+        isToday: iso === TODAY_ISO,
+        isSel: iso === calDate,
         hasEvent: dayEvents.length + mine.length > 0,
         dot: exam ? C.red : due ? '#A80C1D' : C.white,
       });
     }
     return out;
-  }, [tasks, events, calDay]);
+  }, [tasks, events, calDate, viewYear, viewMonth0, monthDays]);
 
   const selEvents = useMemo(() => {
     const evs = events
-      .filter((e) => e.day === calDay)
+      .filter((e) => e.date === calDate)
       .map((e) => ({ id: e.id, time: e.time, title: e.title, note: e.note, kind: e.kind, col: KIND_COL[e.kind] || C.muted2, editable: true, raw: e }));
     const dayTasks = tasks
-      .filter((t) => t.day === calDay)
+      .filter((t) => t.date === calDate)
       .map((t) => ({
         id: t.id,
         time: t.time ?? SLOT_NAMES[t.slot].slice(0, 3),
@@ -83,28 +101,43 @@ export function CalendarScreen() {
     const all = [...evs, ...dayTasks];
     if (!all.length) return [{ id: 'none', time: '—', title: 'Nothing scheduled', note: 'An open day — add a task or an event.', kind: 'FREE', col: C.muted2, editable: false, raw: null }];
     return all;
-  }, [tasks, events, calDay, statOf]);
+  }, [tasks, events, calDate, statOf]);
 
   const dayJournal = useMemo(
     () =>
       journal
-        .filter((j) => j.day === calDay)
+        .filter((j) => j.date === calDate)
         .map((j) => ({ ...j, who: j.linkIds.map((id) => links.find((l) => l.id === id)?.name).filter(Boolean).join(', ') })),
-    [journal, links, calDay],
+    [journal, links, calDate],
   );
 
-  const selDayStr = `${MONTH_ABBR} ${calDay}`;
-  const selWeekday = WEEKDAYS[weekdayOf(calDay)];
+  const selDayStr = shortDate(calDate);
+  const selWeekday = weekdayName(calDate);
 
   return (
     <ScrollView style={{ flex: 1 }} contentContainerStyle={SCREEN_PAD} showsVerticalScrollIndicator={false}>
       <View style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', marginBottom: 16 }}>
         <Text style={{ fontFamily: FONT.anton, fontSize: 38, lineHeight: 41, color: C.white, transform: [{ skewX: '-8deg' }], textShadowColor: C.red, textShadowOffset: { width: 4, height: 4 }, textShadowRadius: 0 }}>
-          {MONTH_FULL}{'\n'}{YEAR}
+          {monthName(viewMonth0)}{'\n'}{viewYear}
         </Text>
-        <View style={{ alignItems: 'flex-end' }}>
-          <Text style={{ fontFamily: FONT.mono, fontSize: 8, letterSpacing: 1.4, color: C.muted }}>DAYS LEFT</Text>
-          <Text style={{ fontFamily: FONT.anton, fontSize: 30, lineHeight: 36, color: C.red, transform: [{ skewX: '-8deg' }] }}>{DAYS_IN_MONTH - TODAY}</Text>
+        <View style={{ alignItems: 'flex-end', gap: 8 }}>
+          {isCurrentMonth ? (
+            <View style={{ alignItems: 'flex-end' }}>
+              <Text style={{ fontFamily: FONT.mono, fontSize: 8, letterSpacing: 1.4, color: C.muted }}>DAYS LEFT</Text>
+              <Text style={{ fontFamily: FONT.anton, fontSize: 30, lineHeight: 36, color: C.red, transform: [{ skewX: '-8deg' }] }}>{monthDays - TODAY}</Text>
+            </View>
+          ) : (
+            <Pressable onPress={() => setCalDate(TODAY_ISO)} accessibilityRole="button" accessibilityLabel="Back to today" style={{ borderWidth: 2, borderColor: C.white, backgroundColor: C.red, paddingHorizontal: 10, paddingVertical: 5, transform: [{ skewX: '-9deg' }] }}>
+              <Text style={{ fontFamily: FONT.monoB, fontSize: 9, letterSpacing: 1, color: C.white, transform: [{ skewX: '9deg' }] }}>TODAY</Text>
+            </Pressable>
+          )}
+          <View style={{ flexDirection: 'row', gap: 6 }}>
+            {[{ label: `‹ ${prevLabel}`, n: -1 }, { label: `${nextLabel} ›`, n: 1 }].map((b) => (
+              <Pressable key={b.n} onPress={() => goMonth(b.n)} accessibilityRole="button" accessibilityLabel={b.n < 0 ? 'Previous month' : 'Next month'} style={{ borderWidth: 2, borderColor: C.muted3, paddingHorizontal: 9, paddingVertical: 5, transform: [{ skewX: '-9deg' }] }}>
+                <Text style={{ fontFamily: FONT.monoB, fontSize: 9, letterSpacing: 1, color: C.muted, transform: [{ skewX: '9deg' }] }}>{b.label}</Text>
+              </Pressable>
+            ))}
+          </View>
         </View>
       </View>
 
@@ -122,11 +155,11 @@ export function CalendarScreen() {
             const bg = c.isSel ? C.red : c.isToday ? 'rgba(255,255,255,0.14)' : 'transparent';
             const borderColor = c.isSel ? C.white : c.isToday ? C.white : 'rgba(255,255,255,0.22)';
             const borderWidth = c.isSel || c.isToday ? 2 : 1;
-            const col = c.isSel ? C.white : c.d < TODAY ? C.muted2 : C.white;
+            const col = c.isSel ? C.white : c.past ? C.muted2 : C.white;
             return (
               <Pressable
                 key={idx}
-                onPress={() => setCalDay(c.d!)}
+                onPress={() => setCalDate(c.iso)}
                 style={{ width: cell, height: cell, borderWidth, borderColor, borderStyle: c.isToday && !c.isSel ? 'dashed' : 'solid', backgroundColor: bg, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}
               >
                 {c.exam ? <ExamHatch /> : null}
@@ -166,10 +199,10 @@ export function CalendarScreen() {
           })}
         </View>
         <View style={{ flexDirection: 'row' }}>
-          <Pressable onPress={() => openTask(null, calDay)} style={{ flex: 1, paddingVertical: 11, backgroundColor: C.ink, alignItems: 'center', borderRightWidth: 1, borderRightColor: 'rgba(255,255,255,0.15)' }}>
+          <Pressable onPress={() => openTask(null, calDate)} style={{ flex: 1, paddingVertical: 11, backgroundColor: C.ink, alignItems: 'center', borderRightWidth: 1, borderRightColor: 'rgba(255,255,255,0.15)' }}>
             <Text style={{ fontFamily: FONT.anton, fontSize: 14, letterSpacing: 1.4, color: C.white }}>+ TASK</Text>
           </Pressable>
-          <Pressable onPress={() => openEvent(null, calDay)} style={{ flex: 1, paddingVertical: 11, backgroundColor: C.ink, alignItems: 'center' }}>
+          <Pressable onPress={() => openEvent(null, calDate)} style={{ flex: 1, paddingVertical: 11, backgroundColor: C.ink, alignItems: 'center' }}>
             <Text style={{ fontFamily: FONT.anton, fontSize: 14, letterSpacing: 1.4, color: C.white }}>+ EXAM / EVENT</Text>
           </Pressable>
         </View>

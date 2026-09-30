@@ -6,8 +6,8 @@ import React, { useMemo } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { SLOT_META, SLOT_NAMES, yen } from '../data/seed';
-import { TODAY } from '../logic/clock';
-import { seenDays } from '../logic/ui';
+import { TODAY_ISO } from '../logic/clock';
+import { daysSinceSeen } from '../logic/seen';
 import { useStore } from '../store/useStore';
 import { C, EASE, FONT, osw, SCREEN_PAD, TINTS } from '../theme';
 import { AngledCard } from '../components/AngledCard';
@@ -117,9 +117,9 @@ export function HomeScreen() {
   const linkOf = useStore((s) => s.linkOf);
 
   const lock = settings.slotLock;
-  const slotSpent = (sl: number) => tasks.some((t) => t.day === TODAY && t.slot === sl && t.done);
+  const slotSpent = (sl: number) => tasks.some((t) => t.date === TODAY_ISO && t.slot === sl && t.done);
 
-  const todays = useMemo(() => tasks.filter((t) => t.day === TODAY), [tasks]);
+  const todays = useMemo(() => tasks.filter((t) => t.date === TODAY_ISO), [tasks]);
   const doneToday = todays.filter((t) => t.done).length;
 
   const planNow = useMemo(
@@ -163,7 +163,7 @@ export function HomeScreen() {
   );
 
   const totalDone = tasks.filter((t) => t.done).length;
-  const tended = links.filter((l) => l.seen === 'today' || seenDays(l.seen) <= 7).length;
+  const tended = links.filter((l) => daysSinceSeen(l) <= 7).length;
 
   const momentum = [
     { label: 'TASKS DONE', value: String(totalDone), note: totalDone ? 'and counting' : 'none yet', ghost: String(totalDone), col: C.white },

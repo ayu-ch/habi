@@ -27,17 +27,18 @@ export interface Link {
   role: string;
   rank: number;
   pts: number;
-  seen: string;
+  /** Last day you spent time with / messaged them ("YYYY-MM-DD"); unset = never. */
+  lastSeen?: string;
   reward: string;
   beats: Beat[];
   /** Things worth remembering about this person ("likes matcha"). */
   notes?: string[];
 }
 
-/** A planned action for a given day + time slot. */
+/** A planned action for a given date + time slot. */
 export interface Task {
   id: string;
-  day: number;
+  date: string; // "YYYY-MM-DD"
   slot: number; // 0 morning, 1 afternoon, 2 evening
   time?: string; // optional clock time, e.g. "17:30"
   title: string;
@@ -62,14 +63,14 @@ export interface Ledger {
   label: string;
   amount: number;
   cat: string;
-  day: number;
+  date: string; // "YYYY-MM-DD"
   fromTask?: string; // set when auto-created from a completed task
 }
 
 /** A day-journal entry — what actually happened, usually written by recall. */
 export interface JournalEntry {
   id: string;
-  day: number;
+  date: string; // "YYYY-MM-DD"
   text: string;
   linkIds: number[];
   taskId?: string;
@@ -78,7 +79,7 @@ export interface JournalEntry {
 /** A user-created calendar marker (exam / deadline / event). */
 export interface CalEvent {
   id: string;
-  day: number;
+  date: string; // "YYYY-MM-DD"
   time: string; // free text, e.g. "09:00" or "—"
   title: string;
   note: string;
@@ -115,7 +116,7 @@ export interface FormState {
   linkIds?: number[]; // bonds attached to the task being edited
   yen?: string; // positive magnitude; sign comes from yenDir
   yenDir?: number; // +1 earns, -1 spends
-  day?: number;
+  date?: string; // "YYYY-MM-DD"
   done?: boolean;
   // link
   name?: string;

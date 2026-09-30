@@ -1,10 +1,10 @@
-import { TODAY } from '../../logic/clock';
+import { TODAY_ISO } from '../../logic/clock';
 import type { Link, Task } from '../../types';
 import { useStore } from '../useStore';
 
 const makeTask = (over: Partial<Task> = {}): Task => ({
   id: 't1',
-  day: TODAY,
+  date: TODAY_ISO,
   slot: 0,
   title: 'Study',
   sub: '',
@@ -22,7 +22,6 @@ const makeLink = (id: number): Link => ({
   role: '',
   rank: 1,
   pts: 0,
-  seen: 'new',
   reward: '',
   beats: [],
 });

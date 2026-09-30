@@ -3,9 +3,8 @@
 // the short card text used to review them.
 // ─────────────────────────────────────────────────────────────
 import { yen } from '../data/seed';
-import { MONTH_ABBR } from '../logic/clock';
+import { isValidISO, shortDate } from '../logic/clock';
 import { useStore } from '../store/useStore';
-import { dayOf } from './snapshot';
 import type { Task } from '../types';
 import type { ChatItem, Proposal } from './types';
 
@@ -13,8 +12,7 @@ const SLOTS = ['morning', 'afternoon', 'evening'];
 const LINK_PTS = { hangout: 26, message: 8 }; // same as SPEND TIME / MESSAGE
 
 const dateLabel = (iso: string) => {
-  const d = dayOf(iso);
-  return d ? `${MONTH_ABBR} ${d}` : iso;
+  return isValidISO(iso) ? shortDate(iso) : iso;
 };
 
 /** Card text for a proposal: a kind tag, a headline and a meta line. */
@@ -93,11 +91,10 @@ function applyOne(p: Proposal, ids: (names: string[]) => number[]): boolean {
   switch (p.name) {
     case 'add_task': {
       const i = p.input;
-      const day = dayOf(i.date);
       const slot = SLOTS.indexOf(i.slot);
-      if (!day || slot < 0 || !i.title.trim()) return false;
+      if (!isValidISO(i.date) || slot < 0 || !i.title.trim()) return false;
       s.addTask({
-        day,
+        date: i.date,
         slot,
         time: i.time || undefined,
         title: i.title.trim(),
@@ -117,9 +114,8 @@ function applyOne(p: Proposal, ids: (names: string[]) => number[]): boolean {
       if (i.title?.trim()) patch.title = i.title.trim();
       if (i.note?.trim()) patch.sub = i.note.trim();
       if (i.date) {
-        const day = dayOf(i.date);
-        if (!day) return false;
-        patch.day = day;
+        if (!isValidISO(i.date)) return false;
+        patch.date = i.date;
       }
       if (i.slot && SLOTS.includes(i.slot)) patch.slot = SLOTS.indexOf(i.slot);
       if (i.time) patch.time = i.time;
@@ -140,9 +136,8 @@ function applyOne(p: Proposal, ids: (names: string[]) => number[]): boolean {
       return !!useStore.getState().tasks.find((x) => x.id === t.id)?.done; // slot lock may refuse
     }
     case 'add_event': {
-      const day = dayOf(p.input.date);
-      if (!day || !p.input.title.trim()) return false;
-      s.addEvent({ day, time: p.input.time || '—', kind: p.input.kind, title: p.input.title.trim(), note: p.input.note.trim() });
+      if (!isValidISO(p.input.date) || !p.input.title.trim()) return false;
+      s.addEvent({ date: p.input.date, time: p.input.time || '—', kind: p.input.kind, title: p.input.title.trim(), note: p.input.note.trim() });
       return true;
     }
     case 'add_money': {
@@ -164,9 +159,8 @@ function applyOne(p: Proposal, ids: (names: string[]) => number[]): boolean {
       return true;
     }
     case 'write_journal': {
-      const day = dayOf(p.input.date);
-      if (!day || !p.input.text.trim()) return false;
-      s.addJournal({ day, text: p.input.text.trim(), linkIds: ids(p.input.people), taskId: p.input.task_id || undefined });
+      if (!isValidISO(p.input.date) || !p.input.text.trim()) return false;
+      s.addJournal({ date: p.input.date, text: p.input.text.trim(), linkIds: ids(p.input.people), taskId: p.input.task_id || undefined });
       return true;
     }
     case 'add_bond': {

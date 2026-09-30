@@ -6,12 +6,12 @@
 import React, { useState } from 'react';
 import { Text, useWindowDimensions, View } from 'react-native';
 import { SLOT_NAMES } from '../data/seed';
-import { DAYS_IN_MONTH, MONTH_ABBR, TODAY } from '../logic/clock';
+import { shortDate, TODAY_ISO } from '../logic/clock';
 import { useStore } from '../store/useStore';
 import { C, FONT, osw, TINTS } from '../theme';
 import { BottomSheet } from '../components/Sheet';
 import { AnimatedPressable, Chip } from '../components/bits';
-import { FieldLabel, Stepper, TextField } from '../components/form';
+import { DateStepper, FieldLabel, Stepper, TextField } from '../components/form';
 import { Halftone, usePress } from '../components/primitives';
 import { JevStatus, useJevAutofill } from '../jev/useJevAutofill';
 
@@ -65,7 +65,7 @@ export function TaskSheet() {
   const title = form.title ?? '';
   const valid = title.trim().length > 0;
   const amt = form.amt ?? 2;
-  const day = form.day ?? TODAY;
+  const date = form.date ?? TODAY_ISO;
   const dir = form.yenDir ?? -1;
   const dirCol = dir > 0 ? C.green : C.red;
   const statName = stats.find((s) => s.id === form.stat)?.name ?? '';
@@ -96,7 +96,7 @@ export function TaskSheet() {
         <Text style={{ fontFamily: FONT.anton, fontSize: 24, color: C.white, transform: [{ skewX: '-8deg' }], textShadowColor: C.ink, textShadowOffset: { width: 3, height: 3 }, textShadowRadius: 0 }}>
           {editing ? 'EDIT TASK' : 'NEW TASK'}
         </Text>
-        <Text style={{ fontFamily: FONT.monoB, fontSize: 9, letterSpacing: 1.4, color: C.ink }}>{MONTH_ABBR} {day}</Text>
+        <Text style={{ fontFamily: FONT.monoB, fontSize: 9, letterSpacing: 1.4, color: C.ink }}>{shortDate(date)}</Text>
       </View>
     </View>
   );
@@ -200,9 +200,7 @@ export function TaskSheet() {
 
         <View>
           <FieldLabel>DAY</FieldLabel>
-          <Stepper onDown={() => setF({ day: Math.max(1, day - 1) })} onUp={() => setF({ day: Math.min(DAYS_IN_MONTH, day + 1) })}>
-            <Text style={{ fontFamily: FONT.anton, fontSize: 20, color: C.white }}>{MONTH_ABBR} {day}</Text>
-          </Stepper>
+          <DateStepper date={date} onChange={(d) => setF({ date: d })} />
         </View>
 
         {!valid ? (
