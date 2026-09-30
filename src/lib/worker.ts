@@ -41,3 +41,14 @@ export async function callWorker<T>(path: string, body: unknown, timeoutMs: numb
   }
   return (await res.json()) as T;
 }
+
+/** A short, user-facing message for a failed Worker call. */
+export const friendlyError = (e: unknown): string => {
+  const code = (e as { code?: string })?.code ?? '';
+  if (code.endsWith('unauthenticated')) return 'Sign in to talk.';
+  if (code.endsWith('failed-precondition')) return 'This chat expired — tap NEW to start another.';
+  if (code.endsWith('resource-exhausted')) return 'Busy right now — try again in a moment.';
+  if (code.endsWith('not-found')) return 'The agent isn’t set up yet — the Worker needs a Gemini key (see README-AGENT.md).';
+  if (code.endsWith('unavailable') || code.endsWith('deadline-exceeded')) return 'Couldn’t reach the agent. Check your connection.';
+  return 'Something went wrong. Try again.';
+};

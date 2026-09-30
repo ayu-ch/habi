@@ -37,7 +37,14 @@
           "resizeMode": "contain",
           "backgroundColor": "#0B0A0A"
         }
-      ]
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Persona Life Tracker uses the microphone when you tap MIC in TALK, to turn what you say into text."
+        }
+      ],
+      "expo-asset"
     ],
     "extra": {
       "eas": {

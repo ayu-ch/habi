@@ -1,6 +1,6 @@
 # Talk agent
 
-Tap **TALK** (bottom-left) and say what you're doing or how the day went. Type, or tap the mic on your phone keyboard to dictate. The agent answers in a sentence or two and proposes changes as cards. Tick the ones you want and hit **APPLY**. Nothing changes until you apply.
+Tap **TALK** (bottom-left) and say what you're doing or how the day went. Tap **MIC**, talk, and tap it again: your words appear in the message box (built-in speech-to-text), ready to check and SEND. You can also type. The agent answers in a sentence or two and proposes changes as cards. Tick the ones you want and hit **APPLY**. Nothing changes until you apply.
 
 What you can say:
 
@@ -25,8 +25,9 @@ Where recall ends up:
 Both features run on one **Cloudflare Worker** (`worker/`, free plan, no card). The Worker holds the API keys as secrets and only answers users signed in to the app's Firebase project.
 
 ```
-app ──(Firebase sign-in token)──▶ Worker  POST /agent     ──▶ Gemini   (TALK)
-                                          POST /classify  ──▶ Jev      (task auto-fill)
+app ──(Firebase sign-in token)──▶ Worker  POST /agent       ──▶ Gemini   (TALK)
+                                          POST /transcribe  ──▶ Gemini   (MIC speech-to-text)
+                                          POST /classify    ──▶ Jev      (task auto-fill)
 ```
 
 ### TALK
@@ -42,6 +43,13 @@ app ──(Firebase sign-in token)──▶ Worker  POST /agent     ──▶ Ge
 - Free tier vs paid: stored chats last **1 day** on Gemini's free tier and 55 days on paid; an expired chat just asks you to tap **NEW**. Check Google's [Gemini API terms](https://ai.google.dev/gemini-api/terms) for how free-tier data may be used; this snapshot includes notes about people in your life.
 
 To change the prompt or tools, edit `worker/src/prompt.ts` / `tools.ts` and run `npx wrangler deploy` in `worker/`. If you change a tool's shape, update `src/agent/types.ts` and `apply.ts` to match.
+
+### MIC (speech-to-text)
+
+- `src/agent/useVoiceInput.ts` records a short clip (16 kHz mono AAC, up to 90 s) with `expo-audio`, which works in Expo Go.
+- `worker/src/transcribe.ts` sends it to Gemini, which returns only the words spoken. They land in the message box, so you can fix anything before sending.
+- The clip is deleted from the phone after upload and isn't stored by Gemini (`store: false`). It does go to Google, and the free tier's data terms apply.
+- Native iOS speech recognition would need a custom app build (Apple Developer account), so it's not used here.
 
 ### Jev task auto-fill
 
@@ -78,5 +86,5 @@ To lock the Worker to just you, put your sign-in email in `ALLOWED_EMAILS` in `w
 ## Limits
 
 - Dates must be in the **current month**, because tasks and events store only a day-of-month. The agent will say so if you ask for something later.
-- "Talking" uses your keyboard's dictation (works in Expo Go). A hold-to-talk mic button needs a development build with `expo-speech-recognition`. That's a possible next step.
+- MIC transcribes after you stop, not live as you speak. Live transcription would need native speech recognition and a custom app build.
 - A chat lasts until you tap **NEW** or restart the app (and at most a day on Gemini's free tier).
