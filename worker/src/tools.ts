@@ -11,6 +11,7 @@
 export interface AppState {
   today: string; // YYYY-MM-DD
   bonds: { name: string }[];
+  groups?: { name: string; members: string[] }[];
   tasks: { id: string; done?: boolean }[];
   [k: string]: unknown;
 }
@@ -169,6 +170,49 @@ export function slotOf(time: string): string | null {
   if (!m) return null;
   const h = Number(m[1]);
   return h < 12 ? 'morning' : h < 18 ? 'afternoon' : 'evening';
+}
+
+const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
+const firstName = (s: string) => norm(s).split(' ')[0];
+/** "the Lab group" → "lab" — how people tend to say group names. */
+const groupKey = (s: string) => norm(s).replace(/^the /, '').replace(/ (group|crew|gang|squad)$/, '');
+
+/**
+ * Map the people the model named to exact bond names: exact name, then a
+ * group (expanded to its members), then a unique first-name match in
+ * either direction ("Ren" ↔ "Ren Amamiya"). Ambiguous names are reported
+ * so the model asks the user instead of guessing; unknown names are left
+ * for check() to reject.
+ */
+export function resolvePeople(
+  args: Record<string, unknown>,
+  state: AppState,
+  newBonds: Set<string>,
+): { args: Record<string, unknown>; error: string | null } {
+  const bonds = state.bonds.map((b) => b.name);
+  const ambiguous: string[] = [];
+
+  const resolveOne = (raw: string): string[] => {
+    const n = norm(raw);
+    const exact = bonds.find((b) => norm(b) === n);
+    if (exact) return [exact];
+    if (newBonds.has(n)) return [raw.trim()];
+    const group = (state.groups ?? []).find((g) => groupKey(g.name) === groupKey(raw));
+    if (group?.members.length) return group.members;
+    const byFirst = bonds.filter((b) => (n.includes(' ') ? norm(b) === firstName(n) : firstName(b) === n));
+    if (byFirst.length === 1) return byFirst;
+    if (byFirst.length > 1) ambiguous.push(`"${raw}" could be ${byFirst.join(' or ')}`);
+    return [raw];
+  };
+
+  const out = { ...args };
+  if (Array.isArray(args.people)) out.people = [...new Set((args.people as string[]).flatMap(resolveOne))];
+  if (typeof args.person === 'string' && args.person) {
+    const r = resolveOne(args.person);
+    if (r.length > 1 && !ambiguous.length) ambiguous.push(`"${args.person}" is a group — facts are about one person`);
+    out.person = r[0];
+  }
+  return { args: out, error: ambiguous.length ? `${ambiguous.join('; ')}. Ask the user which one they mean.` : null };
 }
 
 /** Fill in fields the model omitted ("" / 0 / []), so the app always gets complete inputs. */
