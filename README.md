@@ -52,8 +52,7 @@ src/
   sheets/               Task, Bond, Money, LinkDetail editing surfaces
   overlays/             RankSlam, Toast, CommandMenu, MenuTrigger, TalkOverlay
   agent/                talk agent client: data snapshot, apply, chat state
-functions/              Firebase Cloud Function: the talk agent (Gemini)
-worker/                 Cloudflare Worker: Jev auto-fill (free plan, no card)
+worker/                 Cloudflare Worker: talk agent (Gemini) + Jev auto-fill (free, no card)
 ```
 
 ## Motion & performance

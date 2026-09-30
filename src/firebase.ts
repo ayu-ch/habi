@@ -1,7 +1,6 @@
 // ─────────────────────────────────────────────────────────────
 // Firebase initialization: Auth (with AsyncStorage session persistence
-// so logins survive app restarts), Firestore, and Cloud Functions (the
-// talk agent).
+// so logins survive app restarts) + Firestore.
 // Uses the pure-JS Firebase SDK, which runs in Expo Go.
 // ─────────────────────────────────────────────────────────────
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -9,7 +8,6 @@ import { getApp, getApps, initializeApp } from 'firebase/app';
 import * as fbAuth from 'firebase/auth';
 import type { Auth } from 'firebase/auth';
 import { getFirestore, initializeFirestore, type Firestore } from 'firebase/firestore';
-import { getFunctions } from 'firebase/functions';
 import { firebaseConfig } from './firebaseConfig';
 
 const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
@@ -40,5 +38,3 @@ try {
   db = getFirestore(app);
 }
 export { db };
-
-export const functions = getFunctions(app);

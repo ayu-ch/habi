@@ -16,9 +16,9 @@ if (!config.resolver.sourceExts.includes('cjs')) {
   config.resolver.sourceExts.push('cjs');
 }
 
-// functions/ and worker/ are server packages — never bundle them.
+// worker/ is a server package (Cloudflare Worker) — never bundle it.
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const serverDirs = ['functions', 'worker'].map((d) => new RegExp('^' + escape(path.resolve(__dirname, d)) + '[\\\\/].*'));
+const serverDirs = ['worker'].map((d) => new RegExp('^' + escape(path.resolve(__dirname, d)) + '[\\\\/].*'));
 const prevBlock = config.resolver.blockList;
 config.resolver.blockList = [...(Array.isArray(prevBlock) ? prevBlock : prevBlock ? [prevBlock] : []), ...serverDirs];
 

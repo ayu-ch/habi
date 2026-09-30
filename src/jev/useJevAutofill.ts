@@ -5,8 +5,8 @@
 // yourself. People are matched by first name in code — no model needed.
 // ─────────────────────────────────────────────────────────────
 import { useEffect, useRef, useState } from 'react';
-import { auth } from '../firebase';
 import { firebaseReady } from '../firebaseConfig';
+import { callWorker, WORKER_URL } from '../lib/worker';
 import { useStore } from '../store/useStore';
 import { mentionedBonds } from './mentions';
 
@@ -19,29 +19,7 @@ interface ClassifyResult {
   ms: number;
 }
 
-/** The deployed Worker, e.g. https://habi.<you>.workers.dev (set in .env). */
-const WORKER_URL = process.env.EXPO_PUBLIC_WORKER_URL?.replace(/\/+$/, '');
-const TIMEOUT_MS = 10_000;
-
-/** Calls the Worker with the signed-in user's Firebase ID token. */
-async function classify(title: string, detail: string): Promise<ClassifyResult> {
-  const token = await auth.currentUser?.getIdToken();
-  if (!token) throw new Error('Not signed in');
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
-  try {
-    const res = await fetch(`${WORKER_URL}/classify`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title, detail }),
-      signal: ctrl.signal,
-    });
-    if (!res.ok) throw new Error(`classify ${res.status}`);
-    return (await res.json()) as ClassifyResult;
-  } finally {
-    clearTimeout(timer);
-  }
-}
+const classify = (title: string, detail: string) => callWorker<ClassifyResult>('/classify', { title, detail }, 10_000);
 
 const DEBOUNCE_MS = 450;
 /** Minimum Jev confidence before an answer is applied (see docs.typesafe.ai/confidence). */

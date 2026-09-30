@@ -5,9 +5,12 @@
 // project.
 //
 //   POST /classify   { title, detail } → Jev task auto-fill
+//   POST /agent      { session, text, state, lastSuggestions } → talk agent (Gemini)
 //
 // Secrets:  npx wrangler secret put TYPESAFE_API_KEY
+//           npx wrangler secret put GEMINI_API_KEY
 // ─────────────────────────────────────────────────────────────
+import { AgentError, runAgent, type AgentRequest } from './agent';
 import { verifyIdToken } from './auth';
 import { classifyTask, JevError, MAX_TEXT } from './jev';
 
@@ -15,38 +18,62 @@ export interface Env {
   FIREBASE_PROJECT_ID: string;
   /** Optional comma-separated allow-list of sign-in emails. Empty = any signed-in user. */
   ALLOWED_EMAILS?: string;
-  TYPESAFE_API_KEY: string;
+  TYPESAFE_API_KEY?: string;
+  GEMINI_API_KEY?: string;
 }
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
+/** Error body shape the app reads: `code` mirrors Firebase callable codes. */
+const fail = (status: number, code: string, error: string) => json({ error, code }, status);
+
+async function classify(req: Request, env: Env): Promise<Response> {
+  if (!env.TYPESAFE_API_KEY) return fail(501, 'not-found', 'Jev key not set on the Worker.');
+  const body = (await req.json()) as { title?: unknown; detail?: unknown };
+  const title = String(body.title ?? '').trim().slice(0, MAX_TEXT);
+  const detail = String(body.detail ?? '').trim().slice(0, MAX_TEXT);
+  if (title.length < 3) return fail(400, 'invalid-argument', 'Title too short.');
+  try {
+    return json(await classifyTask(title, detail, env.TYPESAFE_API_KEY));
+  } catch (e) {
+    if (e instanceof JevError) return fail(e.status, 'unavailable', e.message);
+    throw e;
+  }
+}
+
+async function agent(req: Request, env: Env): Promise<Response> {
+  if (!env.GEMINI_API_KEY) return fail(501, 'not-found', 'Gemini key not set on the Worker.');
+  try {
+    return json(await runAgent((await req.json()) as AgentRequest, env.GEMINI_API_KEY));
+  } catch (e) {
+    if (e instanceof AgentError) return fail(e.status, e.code, e.message);
+    throw e;
+  }
+}
+
+const ROUTES: Record<string, (req: Request, env: Env) => Promise<Response>> = {
+  '/classify': classify,
+  '/agent': agent,
+};
+
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
-    const url = new URL(req.url);
-    if (req.method !== 'POST' || url.pathname !== '/classify') return json({ error: 'Not found' }, 404);
+    const route = ROUTES[new URL(req.url).pathname];
+    if (req.method !== 'POST' || !route) return fail(404, 'not-found', 'Not found');
 
     const token = req.headers.get('Authorization')?.replace(/^Bearer\s+/i, '') ?? '';
     const user = token ? await verifyIdToken(token, env.FIREBASE_PROJECT_ID) : null;
-    if (!user) return json({ error: 'Sign in first.' }, 401);
+    if (!user) return fail(401, 'unauthenticated', 'Sign in first.');
     const allowed = (env.ALLOWED_EMAILS ?? '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean);
-    if (allowed.length && !allowed.includes((user.email ?? '').toLowerCase())) return json({ error: 'Not allowed.' }, 403);
-
-    let body: { title?: unknown; detail?: unknown };
-    try {
-      body = await req.json();
-    } catch {
-      return json({ error: 'Bad JSON.' }, 400);
-    }
-    const title = String(body.title ?? '').trim().slice(0, MAX_TEXT);
-    const detail = String(body.detail ?? '').trim().slice(0, MAX_TEXT);
-    if (title.length < 3) return json({ error: 'Title too short.' }, 400);
+    if (allowed.length && !allowed.includes((user.email ?? '').toLowerCase())) return fail(403, 'permission-denied', 'Not allowed.');
 
     try {
-      return json(await classifyTask(title, detail, env.TYPESAFE_API_KEY));
+      return await route(req, env);
     } catch (e) {
-      if (e instanceof JevError) return json({ error: e.message }, e.status);
-      throw e;
+      if (e instanceof SyntaxError) return fail(400, 'invalid-argument', 'Bad JSON.');
+      console.error('Unhandled error', String(e));
+      return fail(500, 'internal', 'Something went wrong.');
     }
   },
 } satisfies ExportedHandler<Env>;
