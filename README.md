@@ -1,11 +1,11 @@
 # Persona Life Tracker
 
-A Persona-5-styled life tracker built with **React Native (Expo SDK 54)**. Plan your day across morning/afternoon/evening slots, grow six ability stats, deepen "social links" with the people in your life, keep a wallet ledger, and watch a full-screen rank-up "slam" when a bond levels. Ported faithfully from the original Claude Design canvas — every screen, sheet, and animation.
+A Persona-5-styled life tracker built with **React Native (Expo SDK 57)**. Plan your day across morning/afternoon/evening slots, grow six ability stats, deepen "social links" with the people in your life, keep a wallet ledger, and watch a full-screen rank-up "slam" when a bond levels. Ported faithfully from the original Claude Design canvas — every screen, sheet, and animation.
 
 ## Requirements
 
 - Node 18+
-- The **Expo Go** app on your phone (this project targets **SDK 54**, the max your device supports)
+- The **Expo Go** app on your phone (this project targets **SDK 57**, matching the Expo Go on the target iPhone)
 
 ## Run it
 
@@ -16,7 +16,7 @@ npx expo start
 
 Then scan the QR code with Expo Go (iOS: Camera app; Android: the Expo Go scanner). Press `i` / `a` in the terminal to open an iOS simulator / Android emulator if you have them.
 
-> This project is pinned to **Expo SDK 54** on purpose — newer SDKs won't open in the Expo Go build on the target device. Keep `expo` at `~54` and use `npx expo install <pkg>` so native deps stay SDK-54-compatible.
+> Expo Go runs exactly one SDK, so this project must match the Expo Go on your phone (currently **SDK 57**). When Expo Go updates to a new SDK, upgrade with `npx expo install expo@^<sdk>` then `npx expo install --fix`. Always add native packages with `npx expo install <pkg>` so versions match the SDK.
 
 ## What's inside
 
