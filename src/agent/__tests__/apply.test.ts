@@ -1,6 +1,6 @@
 import { DAYS_IN_MONTH, MONTH0, TODAY, YEAR } from '../../logic/clock';
 import { useStore } from '../../store/useStore';
-import { applyProposals } from '../apply';
+import { applyProposals, withdrawProposals } from '../apply';
 import { buildState, dayOf, isoOf } from '../snapshot';
 import type { Proposal } from '../types';
 
@@ -85,6 +85,50 @@ describe('applyProposals', () => {
     expect(report).toContain('applied: add_money');
     expect(report).toContain('failed: add_task');
     expect(report).toContain('skipped by user: add_event');
+  });
+});
+
+describe('edit_task', () => {
+  it('changes only the given fields', () => {
+    const s = useStore.getState();
+    const ren = s.addBond('Ren', '');
+    const id = s.addTask({ day: TODAY, slot: 1, time: '17:00', title: 'Gym', sub: 'legs', stat: 'ath', amt: 3, linkIds: [], yen: 0 });
+    applyProposals([{ id: 'e', name: 'edit_task', input: { task_id: id, slot: 'evening', time: '18:00', people: ['Ren'] } }], []);
+    expect(useStore.getState().tasks[0]).toMatchObject({ title: 'Gym', sub: 'legs', slot: 2, time: '18:00', stat: 'ath', amt: 3, linkIds: [ren] });
+  });
+
+  it('refuses to edit a completed task', () => {
+    const id = useStore.getState().addTask({ day: TODAY, slot: 0, title: 'Read', sub: '', stat: 'kno', amt: 2, linkIds: [], yen: 0 });
+    useStore.setState((st) => ({ tasks: st.tasks.map((t) => ({ ...t, done: true })) }));
+    const report = applyProposals([{ id: 'e', name: 'edit_task', input: { task_id: id, time: '09:00' } }], []);
+    expect(useStore.getState().tasks[0].time).toBeUndefined();
+    expect(report).toContain('failed: edit_task');
+  });
+});
+
+describe('withdrawProposals', () => {
+  const card = {
+    role: 'agent' as const,
+    text: '',
+    status: 'pending' as const,
+    proposals: [task(), { ...task({ title: 'Lunch' }), id: 'p2' }],
+    picks: [true, false],
+  };
+
+  it('drops only the withdrawn proposal and its pick', () => {
+    const out = withdrawProposals(card, new Set(['p1']));
+    expect(out.proposals!.map((p) => p.id)).toEqual(['p2']);
+    expect(out.picks).toEqual([false]);
+    expect(out.status).toBe('pending');
+  });
+
+  it('marks the group replaced when everything is withdrawn', () => {
+    expect(withdrawProposals(card, new Set(['p1', 'p2'])).status).toBe('replaced');
+  });
+
+  it('leaves applied cards alone', () => {
+    const applied = { ...card, status: 'applied' as const };
+    expect(withdrawProposals(applied, new Set(['p1']))).toBe(applied);
   });
 });
 

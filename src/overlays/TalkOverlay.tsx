@@ -116,7 +116,7 @@ function Proposals({ item, index }: { item: ChatItem; index: number }) {
         </View>
       ) : (
         <Text style={{ fontFamily: FONT.monoB, fontSize: 9, letterSpacing: 1.4, color: item.status === 'applied' ? C.green : C.muted2 }}>
-          {item.status === 'applied' ? '▸ APPLIED' : '▸ SKIPPED'}
+          {item.status === 'applied' ? '▸ APPLIED' : item.status === 'replaced' ? '▸ REPLACED BELOW' : '▸ SKIPPED'}
         </Text>
       )}
     </View>

@@ -87,6 +87,7 @@ export interface GameState {
 
   // ── direct writes (no sheet / form; used by the talk agent) ──
   addTask: (data: Omit<Task, 'id' | 'done'>) => string;
+  updateTask: (id: string, patch: Partial<Omit<Task, 'id' | 'done'>>) => void;
   addEvent: (data: Omit<CalEvent, 'id'>) => void;
   addLedger: (label: string, amount: number, cat: string) => void;
   addBond: (name: string, role: string) => number;
@@ -297,6 +298,8 @@ export const useStore = create<GameState>()(
     set((s) => ({ tasks: [...s.tasks, { id, done: false, ...data }] }));
     return id;
   },
+
+  updateTask: (id, patch) => set((s) => ({ tasks: s.tasks.map((t) => (t.id === id && !t.done ? { ...t, ...patch } : t)) })),
 
   addEvent: (data) => set((s) => ({ events: [...s.events, { id: uid('e'), ...data }] })),
 

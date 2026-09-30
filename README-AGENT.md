@@ -11,6 +11,8 @@ What you can say:
 | "spent 800 on lunch" | a wallet entry |
 | **DAILY RECALL** → "went to a cafe with Ren, she's moving to Osaka in December; skipped the gym" | ✓ completes the matching task · a **beat** on Ren's timeline (+bond points) · a **note** on Ren: "Moving to Osaka in December" · a **journal** entry for today |
 | **PLAN TODAY** / **PLAN MY WEEK** | a few tasks in your open slots, weighted toward upcoming exams, weak stats and bonds you haven't seen lately |
+| "move gym to 6pm" (already applied) | an **EDIT** card with just the changes: time 18:00, evening |
+| "no, make it 6pm" (card not applied yet) | the old card is **replaced** by a corrected one, so you never get both |
 | **DEBRIEF** | a spoken-length recap: what got done, money in/out, quiet bonds, what's next |
 
 **VOICE ON** reads replies aloud using your phone's built-in voice (no API key). It's off by default.
