@@ -19,7 +19,7 @@
 import { GoogleGenAI } from '@google/genai';
 import { AgentError, checkAudio, fastestThinking, geminiStatus, textOf, type Interaction, type Step } from './gemini';
 import { SYSTEM } from './prompt';
-import { AppState, check, normalize, toolName, TOOLS } from './tools';
+import { AppState, check, normalize, resolvePeople, toolName, TOOLS } from './tools';
 
 const MAX_ROUNDS = 4; // model calls per user message (only >1 when a call needs fixing)
 const MAX_TEXT = 4000;
@@ -153,8 +153,9 @@ export async function runAgent(req: AgentRequest, apiKey: string, model: string)
     let anyInvalid = false;
     for (const c of calls) {
       const name = toolName(c.name);
-      const args = normalize(name, c.arguments ?? {});
-      const err = check(name, args, state, newBonds);
+      const resolved = resolvePeople(normalize(name, c.arguments ?? {}), state, newBonds);
+      const args = resolved.args;
+      const err = resolved.error ?? check(name, args, state, newBonds);
       if (err) {
         anyInvalid = true;
         failures++;
