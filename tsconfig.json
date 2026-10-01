@@ -8,6 +8,7 @@
   },
   "exclude": [
     "node_modules",
-    "worker"
+    "worker",
+    "firestore-tests"
   ]
 }

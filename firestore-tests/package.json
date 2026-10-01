@@ -1,0 +1,13 @@
+{
+  "name": "habi-firestore-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "firebase emulators:exec --only firestore --project demo-habi \"node --test rules.test.js\"",
+    "test:direct": "./run-direct.sh"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^5.0.2",
+    "firebase": "^12.19.0"
+  }
+}

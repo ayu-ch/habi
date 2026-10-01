@@ -16,9 +16,9 @@ if (!config.resolver.sourceExts.includes('cjs')) {
   config.resolver.sourceExts.push('cjs');
 }
 
-// worker/ is a server package (Cloudflare Worker) — never bundle it.
+// worker/ (Cloudflare Worker) and firestore-tests/ are separate packages — never bundle them.
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const serverDirs = ['worker'].map((d) => new RegExp('^' + escape(path.resolve(__dirname, d)) + '[\\\\/].*'));
+const serverDirs = ['worker', 'firestore-tests'].map((d) => new RegExp('^' + escape(path.resolve(__dirname, d)) + '[\\\\/].*'));
 const prevBlock = config.resolver.blockList;
 config.resolver.blockList = [...(Array.isArray(prevBlock) ? prevBlock : prevBlock ? [prevBlock] : []), ...serverDirs];
 
