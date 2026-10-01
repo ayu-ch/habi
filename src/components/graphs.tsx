@@ -86,7 +86,10 @@ export function Bar({
     sv.value = withTiming(Math.max(0, Math.min(100, pct)), { duration: 500, easing: EASE });
   }, [pct, sv]);
 
-  const anim = useAnimatedStyle(() => ({ width: `${sv.value}%` }));
+  // Scale a full-width fill from the left instead of animating `width`:
+  // transforms run on the GPU without re-laying-out every frame, and a
+  // solid fill looks identical either way.
+  const anim = useAnimatedStyle(() => ({ transform: [{ scaleX: sv.value / 100 }] }));
 
   return (
     <View
@@ -102,7 +105,7 @@ export function Bar({
         style,
       ]}
     >
-      <Animated.View style={[{ height: '100%', backgroundColor: color }, anim]} />
+      <Animated.View style={[{ width: '100%', height: '100%', backgroundColor: color, transformOrigin: 'left' }, anim]} />
     </View>
   );
 }

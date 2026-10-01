@@ -73,7 +73,10 @@ export interface AgentModels {
   smart: string;
 }
 
-export async function runAgent(req: AgentRequest, keys: AgentKeys, models: AgentModels) {
+/** Asks the caller's per-user quota whether a smart-model reply is allowed (and counts it). */
+export type AllowSmart = () => Promise<boolean>;
+
+export async function runAgent(req: AgentRequest, keys: AgentKeys, models: AgentModels, allowSmart: AllowSmart) {
   const { session, state, lastSuggestions } = req;
   const text = typeof req.text === 'string' ? req.text.trim() : '';
   const audio = req.audio ? checkAudio(req.audio) : null;
@@ -122,7 +125,8 @@ export async function runAgent(req: AgentRequest, keys: AgentKeys, models: Agent
           generation_config: { thinking_level: fastestThinking(model), tool_choice: toolChoice },
         },
         // No SDK retries: a 429 (quota) is handled here at once, not after ~30 s of backoff.
-        { maxRetries: 0 },
+        // The timeout keeps a hung call from holding the request open.
+        { maxRetries: 0, timeout: 60_000 },
       );
     } catch (e) {
       const status = geminiStatus(e);
@@ -149,19 +153,29 @@ export async function runAgent(req: AgentRequest, keys: AgentKeys, models: Agent
     if (audio) timings.push(`transcript ${Date.now() - t0}ms`);
     return { heard, r: await route(audio ? heard : text, keys.jev) };
   })(); // never rejects: transcribe() and route() fall back on errors
-  const fastStart = call(models.fast, [...owed.map(queued), userTurn(!!audio, '')], session0, 'auto').then(
-    (it) => ({ ok: true as const, it }),
-    (err: unknown) => ({ ok: false as const, err }),
-  );
+  const startFast = () =>
+    call(models.fast, [...owed.map(queued), userTurn(!!audio, '')], session0, 'auto').then(
+      (it) => ({ ok: true as const, it }),
+      (err: unknown) => ({ ok: false as const, err }),
+    );
+  // Only voice starts the fast model speculatively: its transcript is slow
+  // (1–5 s). Text routes in ~0.2 s, so it waits for Jev and never wastes a call.
+  const fastStart = audio ? startFast() : null;
 
-  const first = await Promise.race([
-    routing.then((x) => ({ kind: 'routed' as const, x })),
-    fastStart.then(() => ({ kind: 'fast-done' as const })),
-  ]);
-  const decided =
-    first.kind === 'routed' ? first.x : await Promise.race([routing, new Promise<null>((ok) => setTimeout(() => ok(null), ROUTE_GRACE_MS))]);
+  let decided: Awaited<typeof routing> | null;
+  if (!fastStart) {
+    decided = await routing;
+  } else {
+    const first = await Promise.race([
+      routing.then((x) => ({ kind: 'routed' as const, x })),
+      fastStart.then(() => ({ kind: 'fast-done' as const })),
+    ]);
+    decided =
+      first.kind === 'routed' ? first.x : await Promise.race([routing, new Promise<null>((ok) => setTimeout(() => ok(null), ROUTE_GRACE_MS))]);
+  }
   const wanted: Tier = decided?.r.tier ?? 'fast';
-  let tier: Tier = wanted === 'smart' && Date.now() < smartBlockedUntil ? 'fast' : wanted;
+  // Smart replies are scarce: skip if the project quota just ran out, or this user's daily share is used.
+  let tier: Tier = wanted === 'smart' && (Date.now() < smartBlockedUntil || !(await allowSmart())) ? 'fast' : wanted;
   let smartLimited = wanted === 'smart' && tier === 'fast';
   const heard = decided?.heard ?? '';
   timings.push(
@@ -184,7 +198,7 @@ export async function runAgent(req: AgentRequest, keys: AgentKeys, models: Agent
     }
   }
   if (!it0) {
-    const s = await fastStart;
+    const s = await (fastStart ?? startFast());
     if (!s.ok) throw s.err;
     it0 = s.it;
   }

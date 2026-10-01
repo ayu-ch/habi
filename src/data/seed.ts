@@ -35,9 +35,11 @@ export const EVENT_KINDS: { id: CalEvent['kind']; label: string; col: string }[]
   { id: 'EVENT', label: 'EVENT', col: '#0B0A0A' },
 ];
 
+// Created once: number formatters are expensive to build on every call.
+const yenDigits = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
+
 /** Format a yen amount. */
-export const yen = (n: number): string =>
-  (n < 0 ? '−¥' : '¥') + Math.abs(Math.round(n)).toLocaleString('en-US');
+export const yen = (n: number): string => (n < 0 ? '−¥' : '¥') + yenDigits.format(Math.abs(Math.round(n)));
 
 // ── Initial state — a clean slate ────────────────────────────
 

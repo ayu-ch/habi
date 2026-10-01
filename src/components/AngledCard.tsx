@@ -88,7 +88,7 @@ export function AngledCard({
         height={size.h + pad * 2 + sdy}
         style={{ position: 'absolute', left: -pad, top: -pad }}
       >
-        {shadowPts && <Polygon points={shadowPts} fill={shadow!.color} />}
+        {shadowPts ? <Polygon points={shadowPts} fill={shadow!.color} /> : null}
         <Polygon
           points={main}
           fill={fill}

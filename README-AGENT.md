@@ -78,6 +78,25 @@ When you type a **new task's** title, [Jev](https://docs.typesafe.ai) (TypeSafe'
 - Code: `worker/src/jev.ts` and `src/jev/`.
 - Jev bills input tokens only (about $0.042 per million), so a call on every typing pause costs almost nothing.
 
+## Limits and resource use
+
+Everyone's usage runs on the app's own keys, so the Worker enforces **per-user limits** before any paid call (`worker/src/quota.ts`, one Durable Object per user, free plan):
+
+| What | Per minute | Per day (UTC) |
+|---|---|---|
+| TALK messages | 6 | 60 |
+| Smart-model replies | 3 | 5 (over that → the fast model answers) |
+| Jev auto-fill | 30 | 300 |
+
+Over a limit, the app shows the Worker's message (e.g. "You've used today's 60 TALK messages. They reset at midnight UTC."). Tune the numbers in `LIMITS` and redeploy.
+
+Other savings:
+- Typed messages are routed by Jev before any model call, so no call is wasted; only voice starts the fast model early (its transcript is slow).
+- Gemini calls have no automatic retries and a 60 s timeout.
+- The model conversation restarts quietly every 15 messages (long histories are re-read, and billed, every turn); the chat on screen stays.
+- The data snapshot sent each turn is capped: 2 weeks back / 2 months ahead, 2 timeline entries and 8 notes per person, 10 wallet entries.
+- Jev auto-fill answers are cached for the session, and requests are debounced while typing.
+
 ## Setup (free, no card)
 
 1. Make a free Cloudflare account at <https://dash.cloudflare.com/sign-up>.
