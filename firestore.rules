@@ -1,0 +1,92 @@
+rules_version = '2';
+
+// ─────────────────────────────────────────────────────────────
+// Firestore security rules — the only thing standing between users.
+//
+//  users/{uid}     Each person's whole app data (tasks, bonds, notes,
+//                  journal…). Private: only its owner, ever.
+//  profiles/{uid}  Name + email for finding friends. Readable by others
+//                  only while its owner has it "findable".
+//  invites/{id}    Hangout invites. Readable only by sender and recipient;
+//                  the recipient accepts/declines, the sender cancels.
+//
+// Tested with the emulator: firestore-tests/ (npm test there).
+// Publish:  firebase deploy --only firestore:rules
+// ─────────────────────────────────────────────────────────────
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isString(v, max) {
+      return v is string && v.size() <= max;
+    }
+
+    // ── Private app data (unchanged) ──
+    match /users/{uid} {
+      allow read, write: if signedIn() && request.auth.uid == uid;
+    }
+
+    // ── Profiles ──
+    match /profiles/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || resource.data.discoverable == true);
+
+      allow create, update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['name', 'emailLower', 'discoverable', 'updatedAt'])
+        && isString(request.resource.data.name, 40) && request.resource.data.name.size() > 0
+        && request.resource.data.discoverable is bool
+        // Your profile can only carry your own (signed-in) email.
+        && request.resource.data.emailLower == request.auth.token.email.lower()
+        && request.resource.data.updatedAt == request.time;
+
+      allow delete: if signedIn() && request.auth.uid == uid;
+    }
+
+    // ── Hangout invites ──
+    match /invites/{id} {
+      function isParty() {
+        return signedIn() && (request.auth.uid == resource.data.fromUid || request.auth.uid == resource.data.toUid);
+      }
+
+      function validTask(t) {
+        return t.keys().hasOnly(['title', 'note', 'date', 'slot', 'time', 'stat', 'amt'])
+          && isString(t.title, 120) && t.title.size() > 0
+          && isString(t.note, 300)
+          && t.date is string && t.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && t.slot in [0, 1, 2]
+          && isString(t.time, 5)
+          && isString(t.stat, 8)
+          && t.amt is int && t.amt >= 1 && t.amt <= 5;
+      }
+
+      allow read: if isParty();
+
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['fromUid', 'fromName', 'toUid', 'status', 'task', 'createdAt', 'updatedAt'])
+        && request.resource.data.fromUid == request.auth.uid
+        && request.resource.data.toUid is string
+        && request.resource.data.toUid != request.auth.uid
+        && request.resource.data.status == 'pending'
+        && validTask(request.resource.data.task)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        // Both people must have profiles; the sender's name must be their real profile name.
+        && exists(/databases/$(database)/documents/profiles/$(request.resource.data.toUid))
+        && request.resource.data.fromName == get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.name;
+
+      // Only a pending invite changes, and only its status (+ timestamp):
+      // the recipient accepts or declines; the sender cancels.
+      allow update: if signedIn() && resource.data.status == 'pending'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && request.resource.data.updatedAt == request.time
+        && (
+          (request.auth.uid == resource.data.toUid && request.resource.data.status in ['accepted', 'declined'])
+          || (request.auth.uid == resource.data.fromUid && request.resource.data.status == 'cancelled')
+        );
+
+      allow delete: if signedIn() && request.auth.uid == resource.data.fromUid;
+    }
+  }
+}
