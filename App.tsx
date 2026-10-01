@@ -23,6 +23,7 @@ import { SpaceMono_400Regular, SpaceMono_700Bold } from '@expo-google-fonts/spac
 import { C } from './src/theme';
 import { auth } from './src/firebase';
 import { startSync, stopSync } from './src/store/sync';
+import { useSocial } from './src/social/useSocial';
 import { AuthScreen } from './src/auth/AuthScreen';
 import { useStore } from './src/store/useStore';
 import { ErrorBoundary } from './src/components/ErrorBoundary';
@@ -34,6 +35,7 @@ import { StatsScreen } from './src/screens/StatsScreen';
 import { LinksScreen } from './src/screens/LinksScreen';
 import { CalendarScreen } from './src/screens/CalendarScreen';
 import { WalletScreen } from './src/screens/WalletScreen';
+import { InvitesScreen } from './src/screens/InvitesScreen';
 import { TaskSheet } from './src/sheets/TaskSheet';
 import { BondSheet } from './src/sheets/BondSheet';
 import { MoneySheet } from './src/sheets/MoneySheet';
@@ -55,6 +57,7 @@ const ENTER: Record<ScreenId, EnterType> = {
   links: 'swipe',
   cal: 'rise',
   money: 'swipe',
+  invites: 'rise',
 };
 
 function CurrentScreen({ screen }: { screen: ScreenId }) {
@@ -65,6 +68,8 @@ function CurrentScreen({ screen }: { screen: ScreenId }) {
       return <LinksScreen />;
     case 'cal':
       return <CalendarScreen />;
+    case 'invites':
+      return <InvitesScreen />;
     case 'money':
       return <WalletScreen />;
     default:
@@ -164,8 +169,13 @@ export default function App() {
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (u) => {
       useStore.getState().setAuth(u ? { email: u.email } : null);
-      if (u) startSync(u.uid);
-      else stopSync();
+      if (u) {
+        startSync(u.uid);
+        if (u.email) useSocial.getState().start(u.uid, u.email);
+      } else {
+        stopSync();
+        useSocial.getState().stop();
+      }
     });
     return unsub;
   }, []);

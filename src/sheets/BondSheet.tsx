@@ -2,9 +2,12 @@
 // BOND SHEET — create / edit a social link: name, role and a
 // starting rank.
 // ─────────────────────────────────────────────────────────────
-import React from 'react';
-import { Text, useWindowDimensions, View } from 'react-native';
+import React, { useState } from 'react';
+import { ActivityIndicator, Pressable, Text, useWindowDimensions, View } from 'react-native';
 import { need } from '../logic/progression';
+import { reportError } from '../lib/report';
+import { findByEmail } from '../social/api';
+import { useSocial } from '../social/useSocial';
 import { useStore } from '../store/useStore';
 import { C, FONT, osw } from '../theme';
 import { BottomSheet } from '../components/Sheet';
@@ -65,6 +68,7 @@ export function BondSheet() {
           <FieldLabel>WHAT THEY ARE TO YOU</FieldLabel>
           <TextField value={form.role ?? ''} onChangeText={(t) => setF({ role: t })} placeholder="Climbing partner, Tuesdays" muted fontSize={13} weight={300} />
         </View>
+        <AccountLink />
         <View>
           <FieldLabel>STARTING RANK</FieldLabel>
           <Stepper onDown={() => setF({ rank: Math.max(1, rank - 1) })} onUp={() => setF({ rank: rank + 1 })}>
@@ -89,3 +93,67 @@ export function BondSheet() {
     </BottomSheet>
   );
 }
+
+/**
+ * Link this bond to the person's app account (by email), so tasks with
+ * them can be sent as hangout invites. Only finds people whose profile
+ * is public; they only ever see your name.
+ */
+function AccountLink() {
+  const accountUid = useStore((s) => s.form.accountUid ?? null);
+  const accountName = useStore((s) => s.form.accountName ?? '');
+  const setF = useStore((s) => s.setF);
+  const authed = useStore((s) => s.authed);
+  const myUid = useSocial((s) => s.uid);
+  const [email, setEmail] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+
+  const link = async () => {
+    const e = email.trim();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) return setMsg('That doesn’t look like an email.');
+    setBusy(true);
+    setMsg(null);
+    try {
+      const found = await findByEmail(e);
+      if (!found) setMsg('No public profile with that email. They need the app, signed in, with their profile set to PUBLIC.');
+      else if (found.uid === myUid) setMsg('That’s you.');
+      else {
+        setF({ accountUid: found.uid, accountName: found.name });
+        setEmail('');
+      }
+    } catch (err) {
+      reportError(err, 'find friend');
+      setMsg('Couldn’t search — check your connection.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <View>
+      <FieldLabel>THEIR APP ACCOUNT (FOR INVITES)</FieldLabel>
+      {accountUid ? (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 2, borderColor: C.white, backgroundColor: C.card, paddingHorizontal: 11, paddingVertical: 9 }}>
+          <Text style={{ flex: 1, fontFamily: FONT.monoB, fontSize: 10, letterSpacing: 1, color: C.green }}>▸ LINKED · {accountName.toUpperCase()}</Text>
+          <Pressable onPress={() => setF({ accountUid: null, accountName: '' })} accessibilityRole="button" accessibilityLabel="Unlink account">
+            <Text style={{ fontFamily: FONT.monoB, fontSize: 10, color: C.muted }}>UNLINK</Text>
+          </Pressable>
+        </View>
+      ) : !authed ? (
+        <Text style={{ fontFamily: osw(300), fontSize: 11, color: C.muted2 }}>Sign in to link this bond to their account.</Text>
+      ) : (
+        <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+          <TextField value={email} onChangeText={setEmail} placeholder="their@email.com" muted fontSize={13} weight={300} style={{ flex: 1 }} />
+          <Pressable onPress={link} disabled={busy || !email.trim()} accessibilityRole="button" accessibilityLabel="Link account" style={{ opacity: busy || !email.trim() ? 0.4 : 1 }}>
+            <View style={{ backgroundColor: C.wine, borderWidth: 2, borderColor: C.white, paddingHorizontal: 12, paddingVertical: 10, transform: [{ skewX: '-9deg' }] }}>
+              {busy ? <ActivityIndicator color={C.white} size="small" /> : <Text style={{ fontFamily: FONT.anton, fontSize: 14, letterSpacing: 1, color: C.white, transform: [{ skewX: '9deg' }] }}>LINK</Text>}
+            </View>
+          </Pressable>
+        </View>
+      )}
+      {msg ? <Text style={{ fontFamily: osw(300), fontSize: 11, color: C.red, marginTop: 5, lineHeight: 15 }}>{msg}</Text> : null}
+    </View>
+  );
+}
+

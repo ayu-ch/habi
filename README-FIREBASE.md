@@ -25,18 +25,11 @@ You'll find **SIGN IN / SIGN OUT** in the **MENU** (bottom-right button). It sho
    EXPO_PUBLIC_FIREBASE_APP_ID=1:1234567890:web:abcdef
    ```
    `src/firebaseConfig.ts` reads these automatically — you don't edit that file.
-6. **Firestore → Rules** tab → replace with the rules below → **Publish**:
+6. **Security rules** live in [`firestore.rules`](firestore.rules) (private app data, profiles, hangout invites). Publish them from the repo:
+   ```bash
+   firebase deploy --only firestore:rules --project <your-project-id>
    ```
-   rules_version = '2';
-   service cloud.firestore {
-     match /databases/{database}/documents {
-       // Each user can read/write only their own document.
-       match /users/{uid} {
-         allow read, write: if request.auth != null && request.auth.uid == uid;
-       }
-     }
-   }
-   ```
+   Test changes first against the local emulator: `cd firestore-tests && npm install && npm run test:direct` (needs Java 21+).
 7. Restart the dev server (`npx expo start -c`) so the new config is picked up.
 
 That's it — create an account in the app, and your data is stored under `users/{your-uid}` in Firestore.

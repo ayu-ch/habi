@@ -26,6 +26,7 @@ Then scan the QR code with Expo Go (iOS: Camera app; Android: the Expo Go scanne
 - **Calendar** — month grid (‹ › between months) with event dots + exam hatching and a selected-day detail with that day's journal.
 - **Wallet** — balance headline, in/out/rent summary, editable ledger.
 - **Command menu** — the floating **MENU** button opens the full-screen navigation takeover.
+- **Hangout invites** — link a bond to a friend's account (by email), add a task with them and it's sent as an invite; when they accept it lands on their day too. INVITES screen in the menu; a PUBLIC/PRIVATE switch controls whether friends can find you. Your notes, journal and tasks are never shared — enforced by `firestore.rules` (tested in `firestore-tests/`).
 - **Talk agent** — the **TALK** button: say what you'll do or how the day went; Gemini proposes tasks, events, money, bond memories and journal entries for you to apply. Setup in [README-AGENT.md](README-AGENT.md).
 - **Jev auto-fill** — new tasks get their stat and effort picked by [Jev](https://docs.typesafe.ai) as you type, with its latency + confidence shown.
 

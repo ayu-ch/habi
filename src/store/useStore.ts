@@ -94,6 +94,8 @@ export interface GameState {
   addBond: (name: string, role: string) => number;
   addBeat: (linkId: number, text: string, pts: number) => void;
   addNote: (linkId: number, note: string) => void;
+  /** Link a bond to someone's app account (or unlink with null). */
+  setBondAccount: (linkId: number, account: { uid: string; name: string } | null) => void;
   removeNote: (linkId: number, index: number) => void;
   addJournal: (entry: Omit<JournalEntry, 'id'>) => void;
   removeJournal: (id: string) => void;
@@ -344,6 +346,15 @@ export const useStore = create<GameState>()(
       links: s.links.map((l) => (l.id === linkId ? { ...l, notes: [...(l.notes ?? []), note] } : l)),
     })),
 
+  setBondAccount: (linkId, account) =>
+    set((s) => ({
+      links: s.links.map((l) => {
+        if (l.id !== linkId) return l;
+        const { uid: _uid, accountName: _name, ...rest } = l;
+        return account ? { ...rest, uid: account.uid, accountName: account.name } : rest;
+      }),
+    })),
+
   removeNote: (linkId, index) =>
     set((s) => ({
       links: s.links.map((l) => (l.id === linkId ? { ...l, notes: (l.notes ?? []).filter((_, i) => i !== index) } : l)),
@@ -408,23 +419,24 @@ export const useStore = create<GameState>()(
       selId: null,
       menuOpen: false,
       form: l
-        ? { id: l.id, name: l.name, role: l.role, rank: l.rank }
-        : { id: null, name: '', role: '', rank: 1 },
+        ? { id: l.id, name: l.name, role: l.role, rank: l.rank, accountUid: l.uid ?? null, accountName: l.accountName ?? '' }
+        : { id: null, name: '', role: '', rank: 1, accountUid: null, accountName: '' },
     });
   },
 
   saveLink: () => {
     const f = get().form;
     if (!f.name || !f.name.trim()) return;
+    const account = f.accountUid ? { uid: f.accountUid, accountName: f.accountName ?? '' } : {};
     set((s) => ({
       sheet: null,
       screen: 'links',
       links: f.id
-        ? s.links.map((l) =>
-            l.id === f.id
-              ? { ...l, name: f.name!.trim(), role: (f.role ?? '').trim(), rank: f.rank! }
-              : l,
-          )
+        ? s.links.map((l) => {
+            if (l.id !== f.id) return l;
+            const { uid: _uid, accountName: _name, ...rest } = l;
+            return { ...rest, ...account, name: f.name!.trim(), role: (f.role ?? '').trim(), rank: f.rank! };
+          })
         : [
             ...s.links,
             {
@@ -433,8 +445,9 @@ export const useStore = create<GameState>()(
               role: (f.role ?? '').trim() || 'No label yet',
               rank: f.rank ?? 1,
               pts: 0,
-                  reward: 'You have not been around each other long enough to know what this unlocks.',
+              reward: 'You have not been around each other long enough to know what this unlocks.',
               beats: [{ when: 'NEW', text: 'The bond starts here. Spend time to write its history.' }],
+              ...account,
             },
           ],
     }));

@@ -4,7 +4,7 @@
 // auto-filled by Jev as you type (see src/jev/useJevAutofill.ts).
 // ─────────────────────────────────────────────────────────────
 import React, { useState } from 'react';
-import { Text, useWindowDimensions, View } from 'react-native';
+import { Pressable, Text, useWindowDimensions, View } from 'react-native';
 import { SLOT_NAMES } from '../data/seed';
 import { shortDate, TODAY_ISO } from '../logic/clock';
 import { useStore } from '../store/useStore';
@@ -14,6 +14,8 @@ import { AnimatedPressable, Chip } from '../components/bits';
 import { DateStepper, FieldLabel, Stepper, TextField } from '../components/form';
 import { Halftone, usePress } from '../components/primitives';
 import { JevStatus, useJevAutofill } from '../jev/useJevAutofill';
+import { reportError } from '../lib/report';
+import { useSocial } from '../social/useSocial';
 
 const YEN_QUICK = [
   { label: 'CLEAR', v: '' },
@@ -60,6 +62,9 @@ export function TaskSheet() {
     if (!touched[k]) setTouched((t) => ({ ...t, [k]: true }));
   };
   const jev = useJevAutofill(!editing, touched);
+  const [sendInvites, setSendInvites] = useState(true);
+  const invite = useSocial((s) => s.invite);
+  const socialReady = useSocial((s) => !!s.profile);
   const editingTask = editing ? tasks.find((t) => t.id === form.id) : undefined;
   const canUndo = !!(editingTask && editingTask.done);
   const title = form.title ?? '';
@@ -70,6 +75,30 @@ export function TaskSheet() {
   const dirCol = dir > 0 ? C.green : C.red;
   const statName = stats.find((s) => s.id === form.stat)?.name ?? '';
   const linkIds = form.linkIds ?? [];
+  // Attached people with linked app accounts: a new task can be sent to them as an invite.
+  const invitees = links.filter((l) => l.uid && linkIds.includes(l.id));
+  const save = () => {
+    // Shaped to pass firestore.rules (lengths, HH:MM time, whole-number effort).
+    const time = (form.time ?? '').trim();
+    const invite_ = {
+      title: title.trim().slice(0, 120),
+      note: (form.sub ?? '').trim().slice(0, 300),
+      date,
+      slot: form.slot ?? 0,
+      time: /^([01]\d|2[0-3]):[0-5]\d$/.test(time) ? time : '',
+      stat: form.stat ?? 'kno',
+      amt: Math.min(5, Math.max(1, Math.round(amt))),
+    };
+    const targets = !editing && sendInvites && socialReady ? invitees : [];
+    saveTask();
+    for (const l of targets) {
+      invite(l.uid!, invite_).catch((e) => {
+        reportError(e, 'send invite');
+        useStore.getState().flash('!', `INVITE TO ${(l.accountName || l.name).toUpperCase()} NOT SENT`);
+      });
+    }
+  };
+
   const toggleBond = (id: number) => {
     touch('people');
     setF({ linkIds: linkIds.includes(id) ? linkIds.filter((x) => x !== id) : [...linkIds, id] });
@@ -171,6 +200,18 @@ export function TaskSheet() {
           <Text style={{ fontFamily: osw(300), fontSize: 11, color: C.muted2, marginTop: 5 }}>{bondNote}</Text>
         </View>
 
+        {invitees.length && !editing && socialReady ? (
+          <Pressable onPress={() => setSendInvites((v) => !v)} accessibilityRole="switch" accessibilityState={{ checked: sendInvites }} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 2, borderColor: sendInvites ? C.white : C.muted3, backgroundColor: C.card, paddingHorizontal: 11, paddingVertical: 10 }}>
+            <View style={{ width: 20, height: 20, borderWidth: 2, borderColor: sendInvites ? C.white : C.muted3, backgroundColor: sendInvites ? C.red : 'transparent', alignItems: 'center', justifyContent: 'center', transform: [{ skewX: '-9deg' }] }}>
+              {sendInvites ? <Text style={{ fontFamily: FONT.anton, fontSize: 12, lineHeight: 15, color: C.white }}>✓</Text> : null}
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontFamily: FONT.anton, fontSize: 14, color: C.white }}>SEND AS INVITE TO {invitees.map((l) => (l.accountName || l.name).split(' ')[0].toUpperCase()).join(', ')}</Text>
+              <Text style={{ fontFamily: osw(300), fontSize: 11, color: C.muted2, marginTop: 2 }}>When they accept, it's added to their day too.</Text>
+            </View>
+          </Pressable>
+        ) : null}
+
         <View>
           <FieldLabel>MONEY (OPTIONAL)</FieldLabel>
           <View style={{ flexDirection: 'row', gap: 6, marginBottom: 8 }}>
@@ -208,7 +249,7 @@ export function TaskSheet() {
         ) : null}
 
         <View style={{ flexDirection: 'row', gap: 9 }}>
-          <SaveButton label={editing ? 'SAVE CHANGES' : 'ADD TASK'} enabled={valid} onPress={saveTask} />
+          <SaveButton label={editing ? 'SAVE CHANGES' : invitees.length && sendInvites && socialReady ? 'ADD + INVITE' : 'ADD TASK'} enabled={valid} onPress={save} />
           {editing ? (
             <AnimatedPressable onPress={deleteTask} style={{ paddingVertical: 14, paddingHorizontal: 15, borderWidth: 2, borderColor: C.red, transform: [{ skewX: '-9deg' }] }}>
               <Text style={{ fontFamily: FONT.anton, fontSize: 16, color: C.red, transform: [{ skewX: '9deg' }] }}>DELETE</Text>

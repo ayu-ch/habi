@@ -8,6 +8,7 @@ import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-na
 import { SLOT_META, SLOT_NAMES, yen } from '../data/seed';
 import { TODAY_ISO } from '../logic/clock';
 import { daysSinceSeen } from '../logic/seen';
+import { useSocial } from '../social/useSocial';
 import { useStore } from '../store/useStore';
 import { C, EASE, FONT, osw, SCREEN_PAD, TINTS } from '../theme';
 import { AngledCard } from '../components/AngledCard';
@@ -105,6 +106,8 @@ const TaskCard = React.memo(function TaskCard({ t, d, onAct, onEdit }: { t: Task
 });
 
 export function HomeScreen() {
+  const waitingInvites = useSocial((s) => s.incoming.filter((i) => i.status === 'pending').length);
+  const setScreen = useStore((s) => s.setScreen);
   const stats = useStore((s) => s.stats);
   const tasks = useStore((s) => s.tasks);
   const links = useStore((s) => s.links);
@@ -182,6 +185,16 @@ export function HomeScreen() {
 
   return (
     <ScrollView style={{ flex: 1 }} contentContainerStyle={SCREEN_PAD} showsVerticalScrollIndicator={false}>
+      {waitingInvites ? (
+        <Pressable onPress={() => setScreen('invites')} accessibilityRole="button" accessibilityLabel={`${waitingInvites} hangout invites waiting`} style={{ marginBottom: 16 }}>
+          <AngledCard shape="leftLow" r={4} fill={C.red} stroke={C.white} strokeWidth={2} shadow={{ dx: 4, dy: 4, color: C.white }} style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 13, paddingVertical: 10 }}>
+            <Text style={{ flex: 1, fontFamily: FONT.anton, fontSize: 15, letterSpacing: 0.6, color: C.white }}>
+              {waitingInvites} HANGOUT {waitingInvites === 1 ? 'INVITE' : 'INVITES'} WAITING
+            </Text>
+            <Text style={{ fontFamily: FONT.monoB, fontSize: 10, letterSpacing: 1, color: C.white }}>VIEW ›</Text>
+          </AngledCard>
+        </Pressable>
+      ) : null}
       {/* slot picker */}
       <View style={{ flexDirection: 'row', gap: 6, marginBottom: 20 }}>
         {SLOT_NAMES.map((n, i) => {

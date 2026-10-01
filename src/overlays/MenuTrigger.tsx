@@ -18,6 +18,7 @@ const NAMES: Record<ScreenId, string> = {
   links: 'SOCIAL LINKS',
   cal: 'CALENDAR',
   money: 'WALLET',
+  invites: 'INVITES',
 };
 
 export function MenuTrigger() {
