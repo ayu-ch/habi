@@ -15,6 +15,7 @@ import { useStore } from '../store/useStore';
 import { C, FONT } from '../theme';
 import { Halftone, useProgress } from '../components/primitives';
 import { SyncPill } from '../components/SyncBanner';
+import { useSocial } from '../social/useSocial';
 
 const DEFS: { label: string; num: string; id: ScreenId; size: number }[] = [
   { label: 'HOME', num: '01', id: 'home', size: 36 },
@@ -22,6 +23,7 @@ const DEFS: { label: string; num: string; id: ScreenId; size: number }[] = [
   { label: 'SOCIAL LINKS', num: '03', id: 'links', size: 30 },
   { label: 'CALENDAR', num: '04', id: 'cal', size: 32 },
   { label: 'WALLET', num: '05', id: 'money', size: 32 },
+  { label: 'INVITES', num: '06', id: 'invites', size: 30 },
 ];
 
 function MenuItem({ def, active, index, onPress }: { def: (typeof DEFS)[number]; active: boolean; index: number; onPress: () => void }) {
@@ -70,6 +72,7 @@ export function CommandMenu() {
   const authed = useStore((s) => s.authed);
   const userEmail = useStore((s) => s.userEmail);
   const openAuth = useStore((s) => s.openAuth);
+  const waitingInvites = useSocial((s) => s.incoming.filter((i) => i.status === 'pending').length);
 
   const todays = tasks.filter((t) => t.date === TODAY_ISO);
   const doneToday = todays.filter((t) => t.done).length;
@@ -99,7 +102,7 @@ export function CommandMenu() {
 
       <View style={{ position: 'absolute', top: insets.top + 86, left: 0, right: 0, gap: 4 }}>
         {DEFS.map((def, i) => (
-          <MenuItem key={def.id} def={def} index={i} active={screen === def.id} onPress={() => setScreen(def.id)} />
+          <MenuItem key={def.id} def={def.id === 'invites' && waitingInvites ? { ...def, label: `INVITES · ${waitingInvites}` } : def} index={i} active={screen === def.id} onPress={() => setScreen(def.id)} />
         ))}
       </View>
 

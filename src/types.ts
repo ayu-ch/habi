@@ -2,7 +2,7 @@
 // Domain types for the Persona Life Tracker.
 // ─────────────────────────────────────────────────────────────
 
-export type ScreenId = 'home' | 'stats' | 'links' | 'cal' | 'money';
+export type ScreenId = 'home' | 'stats' | 'links' | 'cal' | 'money' | 'invites';
 export type SheetId = 'task' | 'link' | 'money' | 'event' | 'group' | null;
 
 /** Cloud sync state, surfaced in the UI. */
@@ -33,6 +33,10 @@ export interface Link {
   beats: Beat[];
   /** Things worth remembering about this person ("likes matcha"). */
   notes?: string[];
+  /** Their app account, when linked (for hangout invites). */
+  uid?: string;
+  /** Name on their profile when linked (shown on the bond sheet). */
+  accountName?: string;
 }
 
 /** A planned action for a given date + time slot. */
@@ -120,6 +124,9 @@ export interface FormState {
   done?: boolean;
   // link
   name?: string;
+  /** Linked account on the bond being edited (null = unlinked). */
+  accountUid?: string | null;
+  accountName?: string;
   role?: string;
   rank?: number;
   // group
