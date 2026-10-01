@@ -19,7 +19,19 @@ interface ClassifyResult {
   ms: number;
 }
 
-const classify = (title: string, detail: string) => callWorker<ClassifyResult>('/classify', { title, detail }, 10_000);
+/** Answers already fetched this session, so retyping a title doesn't call Jev again. */
+const cache = new Map<string, ClassifyResult>();
+const MAX_CACHE = 100;
+
+async function classify(title: string, detail: string): Promise<ClassifyResult> {
+  const key = `${title.toLowerCase()}\n${detail.toLowerCase()}`;
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const result = await callWorker<ClassifyResult>('/classify', { title, detail }, 10_000);
+  if (cache.size >= MAX_CACHE) cache.delete(cache.keys().next().value!);
+  cache.set(key, result);
+  return result;
+}
 
 const DEBOUNCE_MS = 450;
 /** Minimum Jev confidence before an answer is applied (see docs.typesafe.ai/confidence). */

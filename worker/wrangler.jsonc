@@ -6,6 +6,9 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-05-01",
   "observability": { "enabled": true },
+  // Per-user usage counters (src/quota.ts). SQLite-backed Durable Objects work on the Free plan.
+  "durable_objects": { "bindings": [{ "name": "QUOTA", "class_name": "Quota" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Quota"] }],
   "vars": {
     // Not secret — the same ID is in the app's Firebase config.
     "FIREBASE_PROJECT_ID": "habi-82ac6",

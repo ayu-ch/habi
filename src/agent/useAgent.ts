@@ -15,6 +15,14 @@ import type { AgentResponse, ChatItem, PendingCall } from './types';
 
 const call = (body: object) => callWorker<AgentResponse>('/agent', body, 180_000);
 
+/**
+ * Start a fresh model conversation after this many messages. Gemini re-reads
+ * the whole stored conversation every turn, so long chats cost more per
+ * message; the app's data is sent fresh each turn anyway. The chat on screen
+ * is unaffected.
+ */
+const MAX_TURNS_PER_SESSION = 15;
+
 interface AgentState {
   open: boolean;
   busy: boolean;
@@ -28,6 +36,8 @@ interface AgentState {
   lastSuggestions: string | null;
   /** Tool calls the model is still owed results for (see worker/src/agent.ts). */
   pending: PendingCall[];
+  /** Messages sent in the current model session. */
+  turns: number;
 
   show: () => void;
   hide: () => void;
@@ -64,10 +74,11 @@ export const useAgent = create<AgentState>()((set, get) => {
     set((s) => ({ busy: true, error: null, items: [...s.items, bubble] }));
 
     try {
+      const rotate = get().turns >= MAX_TURNS_PER_SESSION;
       const data = await call({
         ...message,
-        session: get().session,
-        pending: get().pending,
+        session: rotate ? null : get().session,
+        pending: rotate ? [] : get().pending,
         state: buildState(useStore.getState()),
         lastSuggestions: lastSuggestions ?? undefined,
       });
@@ -78,6 +89,7 @@ export const useAgent = create<AgentState>()((set, get) => {
         busy: false,
         session: data.session,
         pending: data.pending ?? [],
+        turns: rotate ? 1 : s.turns + 1,
         lastSuggestions: null,
         items: [
           // A voice bubble shows what was heard; withdrawn cards drop out.
@@ -103,6 +115,7 @@ export const useAgent = create<AgentState>()((set, get) => {
     session: null,
     lastSuggestions: null,
     pending: [],
+    turns: 0,
 
     show: () => set({ open: true }),
     hide: () => {
@@ -115,7 +128,7 @@ export const useAgent = create<AgentState>()((set, get) => {
     },
     reset: () => {
       Speech.stop();
-      set({ items: [], session: null, lastSuggestions: null, pending: [], error: null });
+      set({ items: [], session: null, lastSuggestions: null, pending: [], turns: 0, error: null });
     },
 
     send: async (text) => {

@@ -45,6 +45,8 @@ export async function callWorker<T>(path: string, body: unknown, timeoutMs: numb
 /** A short, user-facing message for a failed Worker call. */
 export const friendlyError = (e: unknown): string => {
   const code = (e as { code?: string })?.code ?? '';
+  // Usage limits: the Worker's message says which limit and when it resets.
+  if (code === 'quota' && e instanceof WorkerError) return e.message;
   if (code.endsWith('unauthenticated')) return 'Sign in to talk.';
   if (code.endsWith('failed-precondition')) return 'This chat expired — tap NEW to start another.';
   if (code.endsWith('resource-exhausted')) return 'Busy right now — try again in a moment.';

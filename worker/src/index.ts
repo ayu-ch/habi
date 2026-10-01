@@ -13,9 +13,13 @@
 import { runAgent, type AgentRequest } from './agent';
 import { AgentError, DEFAULT_FAST_MODEL, DEFAULT_SMART_MODEL } from './gemini';
 import { verifyIdToken } from './auth';
+import { LIMITS, Quota, type QuotaKind } from './quota';
 import { classifyTask, JevError, MAX_TEXT } from './jev';
 
+export { Quota }; // Durable Object class (per-user usage counters)
+
 export interface Env {
+  QUOTA: DurableObjectNamespace<Quota>;
   FIREBASE_PROJECT_ID: string;
   /** Optional comma-separated allow-list of sign-in emails. Empty = any signed-in user. */
   ALLOWED_EMAILS?: string;
@@ -48,7 +52,7 @@ async function classify(req: Request, env: Env): Promise<Response> {
   }
 }
 
-async function agent(req: Request, env: Env): Promise<Response> {
+async function agent(req: Request, env: Env, quota: DurableObjectStub<Quota>): Promise<Response> {
   if (!env.GEMINI_API_KEY) return fail(501, 'not-found', 'Gemini key not set on the Worker.');
   try {
     return json(
@@ -56,6 +60,7 @@ async function agent(req: Request, env: Env): Promise<Response> {
         (await req.json()) as AgentRequest,
         { gemini: env.GEMINI_API_KEY, jev: env.TYPESAFE_API_KEY },
         { fast: env.FAST_MODEL || DEFAULT_FAST_MODEL, smart: env.SMART_MODEL || DEFAULT_SMART_MODEL },
+        async () => (await quota.take('smart')).ok,
       ),
     );
   } catch (e) {
@@ -64,10 +69,15 @@ async function agent(req: Request, env: Env): Promise<Response> {
   }
 }
 
-const ROUTES: Record<string, (req: Request, env: Env) => Promise<Response>> = {
-  '/classify': classify,
-  '/agent': agent,
+type Handler = (req: Request, env: Env, quota: DurableObjectStub<Quota>) => Promise<Response>;
+
+/** Each route and the per-user quota it draws from. */
+const ROUTES: Record<string, { handle: Handler; kind: QuotaKind }> = {
+  '/classify': { handle: classify, kind: 'classify' },
+  '/agent': { handle: agent, kind: 'agent' },
 };
+
+const WHAT: Record<QuotaKind, string> = { agent: 'TALK messages', smart: 'smart replies', classify: 'auto-fills' };
 
 /** 403 if an allow-list is set and this email isn't on it. */
 function notAllowed(email: string | undefined, list: string | undefined): Response | null {
@@ -81,16 +91,33 @@ export default {
     if (req.method !== 'POST' || !route) return fail(404, 'not-found', 'Not found');
 
     // DEV_SKIP_AUTH only exists in local/remote test runs (passed with --var), never in production.
+    let uid = 'dev';
     if (env.DEV_SKIP_AUTH !== '1') {
       const token = req.headers.get('Authorization')?.replace(/^Bearer\s+/i, '') ?? '';
       const user = token ? await verifyIdToken(token, env.FIREBASE_PROJECT_ID) : null;
       if (!user) return fail(401, 'unauthenticated', 'Sign in first.');
       const denied = notAllowed(user.email, env.ALLOWED_EMAILS);
       if (denied) return denied;
+      uid = user.uid;
+    }
+
+    // Per-user limits, checked before any paid API call.
+    const quota = env.QUOTA.get(env.QUOTA.idFromName(uid));
+    const taken = await quota.take(route.kind);
+    if (!taken.ok) {
+      const res = fail(
+        429,
+        'quota',
+        taken.scope === 'day'
+          ? `You've used today's ${LIMITS[route.kind].perDay} ${WHAT[route.kind]}. They reset at midnight UTC.`
+          : `That's a lot at once — try again in ${taken.retryAfterSec}s.`,
+      );
+      res.headers.set('Retry-After', String(taken.retryAfterSec));
+      return res;
     }
 
     try {
-      return await route(req, env);
+      return await route.handle(req, env, quota);
     } catch (e) {
       if (e instanceof SyntaxError) return fail(400, 'invalid-argument', 'Bad JSON.');
       console.error('Unhandled error', String(e));
