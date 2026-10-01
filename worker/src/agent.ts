@@ -7,10 +7,11 @@
 // it as a card and applies it only after the user confirms.
 //
 // Built for speed — usually ONE model call per message:
-//  • Jev routes each message to the fast or the smart model (router.ts).
-//    Voice is transcribed first (fast model, ~1 s) so Jev can read it; the
-//    fast path then gets the transcript, the smart path also hears the
-//    audio. The transcript comes back as `heard` for the chat bubble.
+//  • Jev routes each message to the fast or the smart model (router.ts),
+//    raced against the fast model, which starts immediately: a "fast"
+//    verdict costs no extra time; "smart" swaps in the smart model.
+//    Voice is transcribed alongside (Jev reads text); the transcript
+//    comes back as `heard` for the chat bubble.
 //  • Valid proposals don't need another model call just to be
 //    acknowledged: their "queued for confirmation" results are returned
 //    as `pending` and delivered with the NEXT message. Only if a call is
@@ -21,11 +22,13 @@
 import { GoogleGenAI } from '@google/genai';
 import { AgentError, checkAudio, fastestThinking, geminiStatus, textOf, type Interaction, type Step } from './gemini';
 import { SYSTEM } from './prompt';
-import { route } from './router';
+import { route, type Tier } from './router';
 import { AppState, check, normalize, resolvePeople, toolName, TOOLS } from './tools';
 import { transcribe } from './transcribe';
 
 const MAX_ROUNDS = 4; // model calls per user message (only >1 when a call needs fixing)
+/** After the fast model answers, how long to still wait for Jev's routing. */
+const ROUTE_GRACE_MS = 700;
 const MAX_TEXT = 4000;
 const MAX_STATE = 80_000; // bytes of JSON
 const QUEUED = 'Queued for the user to confirm.';
@@ -81,76 +84,44 @@ export async function runAgent(req: AgentRequest, keys: AgentKeys, models: Agent
   const t0 = Date.now();
   const timings: string[] = []; // logged per request, to see where the time goes
 
-  // Voice → text first, so Jev can route it.
-  const heard = audio ? await transcribe(ai, audio) : '';
-  if (audio) timings.push(`transcript ${Date.now() - t0}ms`);
-  const message = audio ? heard : text;
-
-  const r = await route(message, keys.jev);
-  const model = r.tier === 'fast' ? models.fast : models.smart;
-  timings.push(`route ${r.tier} (${r.reason}${r.confidence != null ? ` ${r.confidence.toFixed(2)}` : ''}${r.ms != null ? ` ${r.ms}ms` : ''})`);
-
-  // The smart model hears the audio itself (transcripts can mishear); the fast
-  // one works from the transcript. No transcript → always send the audio.
-  const withAudio = !!audio && (r.tier === 'smart' || !heard);
-  const context = [
-    `<app_state>\n${JSON.stringify(state)}\n</app_state>`,
-    lastSuggestions ? `<last_suggestions>\n${lastSuggestions}\n</last_suggestions>` : '',
-    audio && withAudio ? `The user sent a voice message (attached).${heard ? ` Rough transcript: "${heard}"` : ''}` : '',
-    audio && !withAudio ? 'The user spoke this (voice message, transcribed):' : '',
-  ].filter(Boolean).join('\n\n');
-
-  const userTurn: Step = {
-    type: 'user_input',
-    content: [
-      { type: 'text', text: context },
-      withAudio && audio ? { type: 'audio', data: audio.data, mime_type: audio.mimeType } : { type: 'text', text: message },
-    ],
-  };
   const owed = (Array.isArray(req.pending) ? req.pending : []).filter((p) => p && typeof p.call_id === 'string');
+  const session0 = typeof session === 'string' && session ? session : undefined;
 
-  let input: Step[] = [...owed.map(queued), userTurn];
-  let previous = typeof session === 'string' && session ? session : undefined;
-  const proposals: Proposal[] = [];
-  const newBonds = new Set<string>();
-  const replyParts: string[] = [];
-  let pending: PendingCall[] = [];
-  let failures = 0; // rejected tool calls this turn
+  /** The user's turn as a model sees it: the audio itself, or the words. */
+  const userTurn = (withAudio: boolean, transcript: string): Step => {
+    const context = [
+      `<app_state>\n${JSON.stringify(state)}\n</app_state>`,
+      lastSuggestions ? `<last_suggestions>\n${lastSuggestions}\n</last_suggestions>` : '',
+      audio && withAudio ? `The user sent a voice message (attached).${transcript ? ` Rough transcript: "${transcript}"` : ''}` : '',
+      audio && !withAudio ? 'The user spoke this (voice message, transcribed):' : '',
+    ].filter(Boolean).join('\n\n');
+    return {
+      type: 'user_input',
+      content: [
+        { type: 'text', text: context },
+        withAudio && audio ? { type: 'audio', data: audio.data, mime_type: audio.mimeType } : { type: 'text', text: audio ? transcript : text },
+      ],
+    };
+  };
 
-  const create = (steps: Step[], toolChoice: 'auto' | 'none') =>
-    // Tools and system instruction are per-interaction, so they're sent every time.
-    ai.interactions.create({
-      model,
-      system_instruction: SYSTEM,
-      tools: TOOL_DEFS,
-      input: steps,
-      previous_interaction_id: previous,
-      generation_config: { thinking_level: fastestThinking(model), tool_choice: toolChoice },
-    });
-
-  /** One model call for `round`, mapping SDK errors to AgentErrors. */
-  const step = async (round: number): Promise<Interaction> => {
-    const toolChoice = round === MAX_ROUNDS - 1 ? 'none' : 'auto';
+  /** One model call; SDK errors become AgentErrors. */
+  const call = async (model: string, steps: Step[], prev: string | undefined, toolChoice: 'auto' | 'none'): Promise<Interaction> => {
     try {
-      return await create(input, toolChoice);
+      // Tools and system instruction are per-interaction, so they're sent every time.
+      return await ai.interactions.create({
+        model,
+        system_instruction: SYSTEM,
+        tools: TOOL_DEFS,
+        input: steps,
+        previous_interaction_id: prev,
+        generation_config: { thinking_level: fastestThinking(model), tool_choice: toolChoice },
+      });
     } catch (e) {
-      let err = e;
-      if (geminiStatus(e) === 400 && round === 0 && owed.length) {
-        // Fallback if owed results + a new message can't share one call:
-        // settle the owed results first, then send the message.
-        console.warn('Owed results rejected with the message; sending them separately');
-        try {
-          previous = (await create(owed.map(queued), 'none')).id;
-          return await create([userTurn], toolChoice);
-        } catch (e2) {
-          err = e2;
-        }
-      }
-      const status = geminiStatus(err);
-      if (status === undefined) throw err;
-      console.error('Gemini API error', status, String(err));
+      const status = geminiStatus(e);
+      if (status === undefined) throw e;
+      console.error('Gemini API error', model, status, String(e));
       if (status === 429) throw new AgentError(429, 'resource-exhausted', 'Busy — try again in a moment.');
-      if ((status === 404 || status === 400) && previous && round === 0) {
+      if ((status === 404 || status === 400) && prev === session0 && session0) {
         // Stored interactions expire (1 day on the free tier) — start over.
         throw new AgentError(409, 'failed-precondition', 'This chat expired — start a new one.');
       }
@@ -159,12 +130,61 @@ export async function runAgent(req: AgentRequest, keys: AgentKeys, models: Agent
     }
   };
 
+  // ── Round 0, raced ──
+  // The fast model starts at once on the raw message (audio for voice),
+  // while the transcript and Jev's routing run alongside it. If Jev says
+  // "fast", that answer is used as-is — routing costs no extra time. If
+  // Jev says "smart", the smart model answers instead (the fast answer is
+  // discarded; branching from the same previous interaction is fine).
+  const routing = (async () => {
+    const heard = audio ? await transcribe(ai, audio) : '';
+    if (audio) timings.push(`transcript ${Date.now() - t0}ms`);
+    return { heard, r: await route(audio ? heard : text, keys.jev) };
+  })(); // never rejects: transcribe() and route() fall back on errors
+  const fastStart = call(models.fast, [...owed.map(queued), userTurn(!!audio, '')], session0, 'auto').then(
+    (it) => ({ ok: true as const, it }),
+    (err: unknown) => ({ ok: false as const, err }),
+  );
+
+  const first = await Promise.race([
+    routing.then((x) => ({ kind: 'routed' as const, x })),
+    fastStart.then(() => ({ kind: 'fast-done' as const })),
+  ]);
+  const decided =
+    first.kind === 'routed' ? first.x : await Promise.race([routing, new Promise<null>((ok) => setTimeout(() => ok(null), ROUTE_GRACE_MS))]);
+  const tier: Tier = decided?.r.tier ?? 'fast';
+  const model = tier === 'smart' ? models.smart : models.fast;
+  const heard = decided?.heard ?? '';
+  timings.push(
+    decided
+      ? `route ${decided.r.tier} (${decided.r.reason}${decided.r.confidence != null ? ` ${decided.r.confidence.toFixed(2)}` : ''}${decided.r.ms != null ? ` ${decided.r.ms}ms` : ''})`
+      : 'route undecided → fast',
+  );
+
+  let it0: Interaction;
+  if (tier === 'fast') {
+    const s = await fastStart;
+    if (!s.ok) throw s.err;
+    it0 = s.it;
+  } else {
+    // The smart model hears the audio itself, with the transcript as a hint.
+    it0 = await call(models.smart, [...owed.map(queued), userTurn(!!audio, heard)], session0, 'auto');
+  }
+
+  let input: Step[] = [];
+  let previous = session0;
+  const proposals: Proposal[] = [];
+  const newBonds = new Set<string>();
+  const replyParts: string[] = [];
+  let pending: PendingCall[] = [];
+  let failures = 0; // rejected tool calls this turn
+
   for (let round = 0; round < MAX_ROUNDS; round++) {
     const started = Date.now();
-    const it = await step(round);
+    const it = round === 0 ? it0 : await call(model, input, previous, round === MAX_ROUNDS - 1 ? 'none' : 'auto');
     previous = it.id;
     const nCalls = (it.steps ?? []).filter((s) => s.type === 'function_call').length;
-    timings.push(`round ${round} ${Date.now() - started}ms (${nCalls} calls${round === 0 && owed.length ? `, ${owed.length} owed sent` : ''})`);
+    timings.push(round === 0 ? `round 0 done at ${Date.now() - t0}ms (${nCalls} calls${owed.length ? `, ${owed.length} owed sent` : ''})` : `round ${round} ${Date.now() - started}ms (${nCalls} calls)`);
 
     if (it.status === 'failed' || it.status === 'cancelled') {
       console.error('Gemini interaction failed', it.status, JSON.stringify(it.errors ?? []));
@@ -218,6 +238,6 @@ export async function runAgent(req: AgentRequest, keys: AgentKeys, models: Agent
     session: previous,
     pending,
     heard,
-    route: { tier: r.tier, model, confidence: r.confidence, ms: r.ms },
+    route: { tier, model, confidence: decided?.r.confidence ?? null, ms: decided?.r.ms ?? null },
   };
 }
