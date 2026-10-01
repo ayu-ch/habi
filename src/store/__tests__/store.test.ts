@@ -117,3 +117,23 @@ describe('deleteLink cascade', () => {
     expect(s.tasks[0].linkIds).toEqual([2]);
   });
 });
+
+describe('removeTask / removeEvent', () => {
+  it('deletes a task by id and refunds it if it was done', () => {
+    const task = makeTask({ yen: 1000 });
+    useStore.setState({ tasks: [task, makeTask({ id: 't2' })], wallet: 0 });
+    useStore.getState().completeTask(task);
+    useStore.getState().removeTask('t1');
+    const s = useStore.getState();
+
+    expect(s.tasks.map((t) => t.id)).toEqual(['t2']);
+    expect(s.wallet).toBe(0);
+    expect(s.statOf('kno')!.pts).toBe(0);
+  });
+
+  it('deletes an event by id', () => {
+    useStore.setState({ events: [{ id: 'e1', date: TODAY_ISO, time: '—', title: 'Exam', note: '', kind: 'EXAM' }] });
+    useStore.getState().removeEvent('e1');
+    expect(useStore.getState().events).toEqual([]);
+  });
+});

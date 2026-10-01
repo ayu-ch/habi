@@ -5,7 +5,7 @@
 // the selected date.
 // ─────────────────────────────────────────────────────────────
 import React, { useMemo, useState } from 'react';
-import { LayoutChangeEvent, Pressable, ScrollView, Text, View } from 'react-native';
+import { Alert, LayoutChangeEvent, Pressable, ScrollView, Text, View } from 'react-native';
 import Svg, { Defs, Pattern, Rect } from 'react-native-svg';
 import { SLOT_NAMES, yen } from '../data/seed';
 import { addMonths, daysInMonth, firstWeekday, isoOf, monthName, parseISO, shortDate, TODAY, TODAY_ISO, weekdayName } from '../logic/clock';
@@ -53,6 +53,8 @@ export function CalendarScreen() {
   const nextLabel = monthName(parseISO(addMonths(isoOf(viewYear, viewMonth0, 1), 1)).getMonth()).slice(0, 3);
   const openTask = useStore((s) => s.openTask);
   const openEvent = useStore((s) => s.openEvent);
+  const removeTask = useStore((s) => s.removeTask);
+  const removeEvent = useStore((s) => s.removeEvent);
   const statOf = useStore((s) => s.statOf);
 
   const [gridW, setGridW] = useState(0);
@@ -85,7 +87,7 @@ export function CalendarScreen() {
   const selEvents = useMemo(() => {
     const evs = events
       .filter((e) => e.date === calDate)
-      .map((e) => ({ id: e.id, time: e.time, title: e.title, note: e.note, kind: e.kind, col: KIND_COL[e.kind] || C.muted2, editable: true, raw: e }));
+      .map((e) => ({ id: e.id, time: e.time, title: e.title, note: e.note, kind: e.kind, col: KIND_COL[e.kind] || C.muted2, event: e, task: null }));
     const dayTasks = tasks
       .filter((t) => t.date === calDate)
       .map((t) => ({
@@ -95,11 +97,11 @@ export function CalendarScreen() {
         note: (t.done ? '✓ done · ' : '') + '+' + t.amt + ' ' + (statOf(t.stat)?.name ?? '') + (t.yen ? ' · ' + yen(t.yen) : ''),
         kind: 'TASK',
         col: C.ink,
-        editable: false,
-        raw: null,
+        event: null,
+        task: t,
       }));
     const all = [...evs, ...dayTasks];
-    if (!all.length) return [{ id: 'none', time: '—', title: 'Nothing scheduled', note: 'An open day — add a task or an event.', kind: 'FREE', col: C.muted2, editable: false, raw: null }];
+    if (!all.length) return [{ id: 'none', time: '—', title: 'Nothing scheduled', note: 'An open day — add a task or an event.', kind: 'FREE', col: C.muted2, event: null, task: null }];
     return all;
   }, [tasks, events, calDate, statOf]);
 
@@ -176,6 +178,7 @@ export function CalendarScreen() {
         <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8, paddingHorizontal: 15, paddingTop: 11, paddingBottom: 10, backgroundColor: C.red }}>
           <Text style={{ fontFamily: FONT.anton, fontSize: 26, color: C.white, transform: [{ skewX: '-8deg' }] }}>{selDayStr}</Text>
           <Text style={{ fontFamily: FONT.monoB, fontSize: 9, letterSpacing: 1.4, color: C.ink }}>{selWeekday}</Text>
+          <Text style={{ flex: 1, textAlign: 'right', fontFamily: FONT.mono, fontSize: 7, letterSpacing: 1, color: 'rgba(11,10,10,0.6)' }}>TAP TO EDIT · HOLD TO DELETE</Text>
         </View>
         <View>
           {selEvents.map((e) => {
@@ -191,10 +194,24 @@ export function CalendarScreen() {
                 </View>
               </View>
             );
-            return e.editable && e.raw ? (
-              <Pressable key={e.id} onPress={() => openEvent(e.raw!)}>{Row}</Pressable>
-            ) : (
-              <View key={e.id}>{Row}</View>
+            const { task, event } = e;
+            if (!task && !event) return <View key={e.id}>{Row}</View>;
+            // Tap to edit (the sheet has DELETE); long-press to delete straight away.
+            const confirmDelete = () =>
+              Alert.alert(`Delete "${e.title}"?`, task?.done ? 'It was done — its points and money are refunded.' : undefined, [
+                { text: 'Cancel', style: 'cancel' },
+                { text: 'Delete', style: 'destructive', onPress: () => (task ? removeTask(task.id) : removeEvent(event!.id)) },
+              ]);
+            return (
+              <Pressable
+                key={e.id}
+                onPress={() => (task ? openTask(task) : openEvent(event!))}
+                onLongPress={confirmDelete}
+                accessibilityRole="button"
+                accessibilityHint="Tap to edit, long-press to delete"
+              >
+                {Row}
+              </Pressable>
             );
           })}
         </View>

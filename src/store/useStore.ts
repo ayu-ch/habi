@@ -103,6 +103,8 @@ export interface GameState {
   openTask: (t?: Task | null, date?: string) => void;
   saveTask: () => void;
   deleteTask: () => void;
+  /** Delete a task by id (refunds it first if it was done). */
+  removeTask: (id: string) => void;
   openLink: (l?: Link | null) => void;
   saveLink: () => void;
   deleteLink: () => void;
@@ -112,6 +114,7 @@ export interface GameState {
   openEvent: (e?: CalEvent | null, date?: string) => void;
   saveEvent: () => void;
   deleteEvent: () => void;
+  removeEvent: (id: string) => void;
   openGroup: (g?: Group | null) => void;
   saveGroup: () => void;
   deleteGroup: () => void;
@@ -390,11 +393,12 @@ export const useStore = create<GameState>()(
     get().flash(f.id ? '✎' : '+', (f.id ? 'TASK UPDATED' : 'TASK ADDED') + ' · ' + shortDate(data.date));
   },
 
-  deleteTask: () => {
-    const f = get().form;
-    const t = get().tasks.find((x) => x.id === f.id);
+  deleteTask: () => get().removeTask(String(get().form.id)),
+
+  removeTask: (id) => {
+    const t = get().tasks.find((x) => x.id === id);
     if (t && t.done) get().undoTask(t);
-    set((s) => ({ sheet: null, tasks: s.tasks.filter((x) => x.id !== f.id) }));
+    set((s) => ({ sheet: null, tasks: s.tasks.filter((x) => x.id !== id) }));
     get().flash('✕', 'TASK REMOVED');
   },
 
@@ -530,9 +534,10 @@ export const useStore = create<GameState>()(
     get().flash(f.id ? '✎' : '+', (f.id ? 'EVENT UPDATED' : (data.kind === 'EXAM' ? 'EXAM' : data.kind === 'DUE' ? 'DEADLINE' : 'EVENT') + ' ADDED') + ' · ' + shortDate(data.date));
   },
 
-  deleteEvent: () => {
-    const f = get().form;
-    set((s) => ({ sheet: null, events: s.events.filter((e) => e.id !== f.id) }));
+  deleteEvent: () => get().removeEvent(String(get().form.id)),
+
+  removeEvent: (id) => {
+    set((s) => ({ sheet: null, events: s.events.filter((e) => e.id !== id) }));
     get().flash('✕', 'EVENT REMOVED');
   },
 
