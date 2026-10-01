@@ -51,6 +51,8 @@ export interface Route {
   /** Jev's confidence, or null when Jev wasn't used (e.g. it errored). */
   confidence: number | null;
   ms: number | null;
+  /** Jev chose smart but its daily quota was used up, so the fast model answered. */
+  smartLimited?: boolean;
 }
 
 export interface PendingCall {
