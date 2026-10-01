@@ -62,6 +62,7 @@ Every TALK message goes to Jev first (`worker/src/router.ts`, ~0.2 s):
 
 - Routing costs no extra time on fast messages: the fast model starts immediately while Jev (and, for voice, the transcript) run alongside. A "fast" verdict keeps that answer; "smart" swaps in the smart model. If Jev hasn't decided 0.7 s after the fast answer is ready, the fast answer is used.
 - If Jev is under 40% confident, or errors, the message goes to the smart model.
+- **Free-tier quota:** gemini-3.8-flash allows only ~20 requests a day on the free tier (limits are per project and reset at midnight Pacific; see your AI Studio rate-limit page). When it runs out, the fast model answers instead (the reply shows `DAILY LIMIT, FAST USED`) and the Worker skips the smart model for 10 minutes. No SDK retries, so a limit never stalls a reply.
 - For voice, both models hear the audio; the smart one also gets the transcript as a hint.
 - Each reply shows the decision, e.g. `▸ JEV → FAST · 190 MS`.
 - Proposals usually cost one model call: their acknowledgements are sent with your next message (`pending`), and the agent only loops to fix invalid calls.

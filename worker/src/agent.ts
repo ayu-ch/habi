@@ -29,6 +29,10 @@ import { transcribe } from './transcribe';
 const MAX_ROUNDS = 4; // model calls per user message (only >1 when a call needs fixing)
 /** After the fast model answers, how long to still wait for Jev's routing. */
 const ROUTE_GRACE_MS = 700;
+/** After the smart model hits its quota (e.g. 20/day on the free tier), skip it for this long. */
+const SMART_COOLDOWN_MS = 10 * 60_000;
+/** Per-isolate memory of the smart model's quota running out (best effort). */
+let smartBlockedUntil = 0;
 const MAX_TEXT = 4000;
 const MAX_STATE = 80_000; // bytes of JSON
 const QUEUED = 'Queued for the user to confirm.';
@@ -108,14 +112,18 @@ export async function runAgent(req: AgentRequest, keys: AgentKeys, models: Agent
   const call = async (model: string, steps: Step[], prev: string | undefined, toolChoice: 'auto' | 'none'): Promise<Interaction> => {
     try {
       // Tools and system instruction are per-interaction, so they're sent every time.
-      return await ai.interactions.create({
-        model,
-        system_instruction: SYSTEM,
-        tools: TOOL_DEFS,
-        input: steps,
-        previous_interaction_id: prev,
-        generation_config: { thinking_level: fastestThinking(model), tool_choice: toolChoice },
-      });
+      return await ai.interactions.create(
+        {
+          model,
+          system_instruction: SYSTEM,
+          tools: TOOL_DEFS,
+          input: steps,
+          previous_interaction_id: prev,
+          generation_config: { thinking_level: fastestThinking(model), tool_choice: toolChoice },
+        },
+        // No SDK retries: a 429 (quota) is handled here at once, not after ~30 s of backoff.
+        { maxRetries: 0 },
+      );
     } catch (e) {
       const status = geminiStatus(e);
       if (status === undefined) throw e;
@@ -152,8 +160,9 @@ export async function runAgent(req: AgentRequest, keys: AgentKeys, models: Agent
   ]);
   const decided =
     first.kind === 'routed' ? first.x : await Promise.race([routing, new Promise<null>((ok) => setTimeout(() => ok(null), ROUTE_GRACE_MS))]);
-  const tier: Tier = decided?.r.tier ?? 'fast';
-  const model = tier === 'smart' ? models.smart : models.fast;
+  const wanted: Tier = decided?.r.tier ?? 'fast';
+  let tier: Tier = wanted === 'smart' && Date.now() < smartBlockedUntil ? 'fast' : wanted;
+  let smartLimited = wanted === 'smart' && tier === 'fast';
   const heard = decided?.heard ?? '';
   timings.push(
     decided
@@ -161,15 +170,26 @@ export async function runAgent(req: AgentRequest, keys: AgentKeys, models: Agent
       : 'route undecided → fast',
   );
 
-  let it0: Interaction;
-  if (tier === 'fast') {
+  let it0: Interaction | null = null;
+  if (tier === 'smart') {
+    try {
+      // The smart model hears the audio itself, with the transcript as a hint.
+      it0 = await call(models.smart, [...owed.map(queued), userTurn(!!audio, heard)], session0, 'auto');
+    } catch (e) {
+      if (!(e instanceof AgentError && e.code === 'resource-exhausted')) throw e;
+      // Out of smart-model quota: fall back to the fast answer already in flight.
+      smartBlockedUntil = Date.now() + SMART_COOLDOWN_MS;
+      tier = 'fast';
+      smartLimited = true;
+    }
+  }
+  if (!it0) {
     const s = await fastStart;
     if (!s.ok) throw s.err;
     it0 = s.it;
-  } else {
-    // The smart model hears the audio itself, with the transcript as a hint.
-    it0 = await call(models.smart, [...owed.map(queued), userTurn(!!audio, heard)], session0, 'auto');
   }
+  const model = tier === 'smart' ? models.smart : models.fast;
+  if (smartLimited) timings.push('smart quota exhausted → fast');
 
   let input: Step[] = [];
   let previous = session0;
@@ -238,6 +258,6 @@ export async function runAgent(req: AgentRequest, keys: AgentKeys, models: Agent
     session: previous,
     pending,
     heard,
-    route: { tier, model, confidence: decided?.r.confidence ?? null, ms: decided?.r.ms ?? null },
+    route: { tier, model, confidence: decided?.r.confidence ?? null, ms: decided?.r.ms ?? null, smartLimited },
   };
 }

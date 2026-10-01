@@ -125,7 +125,11 @@ function Proposals({ item, index }: { item: ChatItem; index: number }) {
 
 /** Which model Jev picked for this reply, e.g. "▸ JEV → FAST · 190 MS". */
 function RouteTag({ route }: { route: Route }) {
-  const label = route.ms != null ? `▸ JEV → ${route.tier.toUpperCase()} · ${route.ms} MS` : `▸ ${route.tier.toUpperCase()} MODEL`;
+  const label = route.smartLimited
+    ? `▸ JEV → SMART · DAILY LIMIT, FAST USED`
+    : route.ms != null
+      ? `▸ JEV → ${route.tier.toUpperCase()} · ${route.ms} MS`
+      : `▸ ${route.tier.toUpperCase()} MODEL`;
   return <Text style={{ fontFamily: FONT.monoB, fontSize: 8, letterSpacing: 1.2, color: route.tier === 'fast' ? C.muted : C.red, marginTop: 5 }}>{label}</Text>;
 }
 

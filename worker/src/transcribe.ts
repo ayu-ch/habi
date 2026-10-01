@@ -21,7 +21,7 @@ export async function transcribe(ai: GoogleGenAI, audio: { data: string; mimeTyp
         { type: 'audio', data: audio.data, mime_type: audio.mimeType },
       ],
       generation_config: { thinking_level: fastestThinking(TRANSCRIBE_MODEL) },
-    });
+    }, { maxRetries: 0 }); // a missing transcript is fine; don't stall on retries
     return textOf(it);
   } catch (e) {
     console.error('Gemini transcribe error', geminiStatus(e), String(e));
