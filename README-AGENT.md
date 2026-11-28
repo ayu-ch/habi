@@ -68,6 +68,39 @@ Every TALK message goes to Jev first (`worker/src/router.ts`, ~0.2 s):
 - Proposals usually cost one model call: their acknowledgements are sent with your next message (`pending`), and the agent only loops to fix invalid calls.
 - Change the models in `worker/wrangler.jsonc` and redeploy.
 
+### Self-hosted fast tier
+
+With `"AGENT_BACKEND": "vllm"` in `worker/wrangler.jsonc`, the fast tier runs on our own model: **Qwen3-8B on vLLM**, on a Modal GPU (setup in [serve/README.md](serve/README.md)). Gemini still handles the smart tier, transcripts and the fallback.
+
+```
+app ──▶ Worker ──(Jev: fast)──▶ Modal: vLLM, Qwen3-8B ──(cold or down)──▶ Gemini fast model
+              └─(Jev: smart)──▶ Gemini smart model ──(quota used up)──▶ Qwen3-8B, thinking on
+```
+
+| Jev says | Who answers |
+|---|---|
+| **fast** | Qwen3-8B, thinking off |
+| **smart** | the Gemini smart model. If its quota is used up or it fails, Qwen3-8B with thinking on |
+| no Jev key | Qwen3-8B |
+
+- **The Worker owns the chat.** vLLM keeps no history, so each user's chats are stored in a Durable Object (`worker/src/chat.ts`, one per user, kept for a day, newest 10) and sent with every request. Only the newest message carries the app snapshot. Earlier turns are kept as words and tool calls. Because the history is ours, any model can answer any turn.
+- **Streaming.** `worker/src/llm.ts` streams from vLLM's OpenAI-compatible API, puts the tool-call pieces back together and records the time to the first token.
+- **Fallback.** If no token arrives within `LLM_FIRST_TOKEN_MS` (8 s), usually because Modal is starting a container, or if vLLM errors, the Gemini fast model answers, with the history as text. The reply's tag says so, e.g. `▸ SELF-HOSTED COLD → GEMINI-3.5-FLASH-LITE`.
+- **Warm-up.** Opening TALK calls `/warm`, which pings the model's `/health`, so a container is starting before the first message.
+- **Voice** is transcribed first, since Qwen3 reads text. If the transcript comes back empty, Gemini hears the audio itself.
+- Tool calls go through the same checks as on Gemini (`tools.ts`). Arguments that aren't valid JSON count as an invalid call and go back to the model to fix.
+- Privacy: on the fast tier, messages and the snapshot go to your own Modal container instead of Google. vLLM doesn't log prompts by default.
+
+Turn it on (from `worker/`):
+
+```bash
+npx wrangler secret put LLM_API_KEY    # the VLLM_API_KEY in the habi-llm Modal secret
+# wrangler.jsonc: "AGENT_BACKEND": "vllm", "LLM_URL": "https://<workspace>--habi-llm-fp8-serve.modal.run"
+npx wrangler deploy
+```
+
+To switch back, set `"AGENT_BACKEND": "gemini"` and redeploy. Open chats start over once after a switch.
+
 ### Jev task auto-fill
 
 When you type a **new task's** title, [Jev](https://docs.typesafe.ai) (TypeSafe's System One model) picks the **stat** it feeds (a Choice) and the **effort** (a Score). The badge under the title shows Jev's latency and confidence, e.g. `▸ JEV · 142 MS · 91% SURE`.

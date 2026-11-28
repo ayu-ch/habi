@@ -53,6 +53,10 @@ export interface Route {
   ms: number | null;
   /** Jev chose smart but its daily quota was used up, so the fast model answered. */
   smartLimited?: boolean;
+  /** Self-hosted tier on (worker/src/selfhosted.ts): which backend answered. */
+  backend?: 'vllm' | 'gemini';
+  /** Why the self-hosted model was skipped for this reply, e.g. "cold". */
+  fallback?: string | null;
 }
 
 export interface PendingCall {

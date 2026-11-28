@@ -117,7 +117,11 @@ export const useAgent = create<AgentState>()((set, get) => {
     pending: [],
     turns: 0,
 
-    show: () => set({ open: true }),
+    show: () => {
+      set({ open: true });
+      // Wake the self-hosted model, if the Worker uses one, so it's up by the first message.
+      callWorker('/warm', {}, 10_000).catch(() => {});
+    },
     hide: () => {
       Speech.stop();
       set({ open: false });
