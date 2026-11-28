@@ -6,6 +6,7 @@ A Persona-5-styled life tracker built with **React Native (Expo SDK 57)**. Plan 
 
 - Node 18+
 - The **Expo Go** app on your phone (this project targets **SDK 57**, matching the Expo Go on the target iPhone)
+- Or, for a standalone app on the iPhone without Expo Go: an unsigned IPA in LiveContainer, see [README-IOS.md](README-IOS.md)
 
 ## Run it
 
