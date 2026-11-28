@@ -1,0 +1,365 @@
+{
+  "title": "habi \u00b7 TALK",
+  "uid": "habi-talk",
+  "schemaVersion": 39,
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "tags": [
+    "habi"
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "loki",
+        "label": "Loki",
+        "type": "datasource",
+        "query": "loki",
+        "current": {}
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "TALK requests by backend",
+      "description": "Who answered: vllm (self-hosted) or gemini.",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "${loki}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "expr": "sum by (backend) (count_over_time({app=\"habi\", event=\"agent\"} [$__auto]))",
+          "legendFormat": "{{backend}}",
+          "queryType": "range",
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki}"
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Fallbacks to Gemini, by reason",
+      "description": "cold: no token in time, usually a Modal cold start. http-5xx: vLLM errors.",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "${loki}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "expr": "sum by (fallback) (count_over_time({app=\"habi\", event=\"agent\"} | json | fallback != \"\" [$__auto]))",
+          "legendFormat": "{{fallback}}",
+          "queryType": "range",
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki}"
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Time to first token (self-hosted)",
+      "description": "",
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "${loki}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "expr": "quantile_over_time(0.5, {app=\"habi\", event=\"agent\", backend=\"vllm\"} | json | ttft_ms > 0 | __error__=\"\" | unwrap ttft_ms [$__auto]) by (app)",
+          "legendFormat": "p50",
+          "queryType": "range",
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki}"
+          }
+        },
+        {
+          "expr": "quantile_over_time(0.95, {app=\"habi\", event=\"agent\", backend=\"vllm\"} | json | ttft_ms > 0 | __error__=\"\" | unwrap ttft_ms [$__auto]) by (app)",
+          "legendFormat": "p95",
+          "queryType": "range",
+          "refId": "B",
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki}"
+          }
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Reply latency by backend (p95)",
+      "description": "Whole request at the Worker, including routing, retries and the history save.",
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "${loki}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "expr": "quantile_over_time(0.95, {app=\"habi\", event=\"agent\"} | json | status = 200 | __error__=\"\" | unwrap total_ms [$__auto]) by (backend)",
+          "legendFormat": "{{backend}}",
+          "queryType": "range",
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki}"
+          }
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Errors sent to the app",
+      "description": "",
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "${loki}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "expr": "sum by (error) (count_over_time({app=\"habi\", event=\"agent\"} | json | status >= 400 | __error__=\"\" [$__auto]))",
+          "legendFormat": "{{error}}",
+          "queryType": "range",
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki}"
+          }
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Prompt tokens served from cache",
+      "description": "vLLM's prefix cache at work: system prompt, tools and earlier turns.",
+      "gridPos": {
+        "x": 12,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "${loki}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "expr": "sum(sum_over_time({app=\"habi\", event=\"agent\"} | json | cached_tokens > 0 | __error__=\"\" | unwrap cached_tokens [$__auto])) / sum(sum_over_time({app=\"habi\", event=\"agent\"} | json | prompt_tokens > 0 | __error__=\"\" | unwrap prompt_tokens [$__auto]))",
+          "legendFormat": "cached share",
+          "queryType": "range",
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki}"
+          }
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Tokens per hour (self-hosted)",
+      "description": "Feeds the cost per million tokens (serve/cost.py).",
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "${loki}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "expr": "sum(sum_over_time({app=\"habi\", event=\"agent\"} | json | prompt_tokens > 0 | __error__=\"\" | unwrap prompt_tokens [1h]))",
+          "legendFormat": "prompt",
+          "queryType": "range",
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki}"
+          }
+        },
+        {
+          "expr": "sum(sum_over_time({app=\"habi\", event=\"agent\"} | json | completion_tokens > 0 | __error__=\"\" | unwrap completion_tokens [1h]))",
+          "legendFormat": "completion",
+          "queryType": "range",
+          "refId": "B",
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki}"
+          }
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Invalid tool calls per request",
+      "description": "Calls the Worker rejected (bad JSON, unknown people, bad dates). Each one costs a retry round.",
+      "gridPos": {
+        "x": 12,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "${loki}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "expr": "avg_over_time({app=\"habi\", event=\"agent\"} | json | invalid_calls >= 0 | __error__=\"\" | unwrap invalid_calls [$__auto]) by (backend)",
+          "legendFormat": "{{backend}}",
+          "queryType": "range",
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki}"
+          }
+        }
+      ]
+    }
+  ]
+}
