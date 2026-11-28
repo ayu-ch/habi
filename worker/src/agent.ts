@@ -21,6 +21,7 @@
 // ─────────────────────────────────────────────────────────────
 import { GoogleGenAI } from '@google/genai';
 import { AgentError, checkAudio, fastestThinking, geminiStatus, textOf, type Interaction, type Step } from './gemini';
+import { withCalendar } from './messages';
 import { SYSTEM } from './prompt';
 import { route, type Tier } from './router';
 import { AppState, check, MAX_ROUNDS, normalize, QUEUED, resolvePeople, toolName, TOOLS } from './tools';
@@ -102,7 +103,7 @@ export async function runAgent(req: AgentRequest, keys: AgentKeys, models: Agent
   /** The user's turn as a model sees it: the audio itself, or the words. */
   const userTurn = (withAudio: boolean, transcript: string): Step => {
     const context = [
-      `<app_state>\n${JSON.stringify(state)}\n</app_state>`,
+      `<app_state>\n${JSON.stringify(withCalendar(state))}\n</app_state>`,
       lastSuggestions ? `<last_suggestions>\n${lastSuggestions}\n</last_suggestions>` : '',
       audio && withAudio ? `The user sent a voice message (attached).${transcript ? ` Rough transcript: "${transcript}"` : ''}` : '',
       audio && !withAudio ? 'The user spoke this (voice message, transcribed):' : '',

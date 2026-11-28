@@ -37,6 +37,25 @@ export const SAMPLING = {
 const MAX_HISTORY_MESSAGES = 40;
 const MAX_HISTORY_CHARS = 60_000;
 
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+/**
+ * The app state plus the next 14 days with their weekdays ("Fri 2026-12-04"),
+ * so the model looks up "Friday" or "kal" instead of counting days from
+ * today. Small models count wrong (the eval's date cases), lookups they get.
+ */
+export function withCalendar(state: unknown): unknown {
+  const today = (state as { today?: unknown } | null)?.today;
+  if (typeof today !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(today)) return state;
+  const t = Date.parse(`${today}T00:00:00Z`);
+  if (Number.isNaN(t)) return state;
+  const next_days = Array.from({ length: 14 }, (_, i) => {
+    const d = new Date(t + (i + 1) * 86_400_000);
+    return `${DAYS[d.getUTCDay()]} ${d.toISOString().slice(0, 10)}`;
+  });
+  return { ...(state as object), next_days };
+}
+
 /**
  * The newest user turn: app state and last suggestions first, then the
  * words. Same layout as the Gemini path (agent.ts). Only this turn carries
@@ -50,7 +69,7 @@ export function userContent(
   voice: 'transcribed' | 'attached' | null = null,
 ): string {
   return [
-    `<app_state>\n${JSON.stringify(state)}\n</app_state>`,
+    `<app_state>\n${JSON.stringify(withCalendar(state))}\n</app_state>`,
     lastSuggestions ? `<last_suggestions>\n${lastSuggestions}\n</last_suggestions>` : '',
     voice === 'transcribed' ? 'The user spoke this (voice message, transcribed):' : '',
     voice === 'attached' ? 'The user sent a voice message (attached).' : '',
