@@ -7,6 +7,11 @@
 // them in the same turn.
 // ─────────────────────────────────────────────────────────────
 
+/** Model calls per user message (more than one only when a call needs fixing). */
+export const MAX_ROUNDS = 4;
+/** The tool result the model gets for a valid call. */
+export const QUEUED = 'Queued for the user to confirm.';
+
 /** What the client sends as `state` (see src/agent/snapshot.ts in the app). */
 export interface AppState {
   today: string; // YYYY-MM-DD

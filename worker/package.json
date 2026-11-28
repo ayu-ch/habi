@@ -4,7 +4,8 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "eval": "tsc -p tsconfig.eval.json && node eval/run.js"
   },
   "dependencies": {
     "@google/genai": "^2.24.0",

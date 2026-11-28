@@ -1,0 +1,17 @@
+{
+  // Builds the Worker modules the eval reuses for Node: the prompt, tools and
+  // checks, the message layout, the vLLM client (llm.ts) and the Gemini helpers.
+  // None of them import anything from Cloudflare. `npm run eval` runs this first.
+  "compilerOptions": {
+    "target": "es2022",
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "lib": ["es2022", "dom", "dom.iterable"],
+    "types": [],
+    "strict": true,
+    "skipLibCheck": true,
+    "rootDir": "src",
+    "outDir": "eval/.build"
+  },
+  "files": ["src/prompt.ts", "src/tools.ts", "src/messages.ts", "src/llm.ts", "src/gemini.ts"]
+}

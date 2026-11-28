@@ -90,6 +90,7 @@ app ──▶ Worker ──(Jev: fast)──▶ Modal: vLLM, Qwen3-8B ──(col
 - **Voice** is transcribed first, since Qwen3 reads text. If the transcript comes back empty, Gemini hears the audio itself.
 - Tool calls go through the same checks as on Gemini (`tools.ts`). Arguments that aren't valid JSON count as an invalid call and go back to the model to fix.
 - **Metrics.** Every request logs one event: who answered, time to first token, tokens and cached tokens, fallbacks, invalid calls and errors. Dashboards and alerts: [monitoring/README.md](monitoring/README.md).
+- **Eval, load test and cost.** `npm run eval` in `worker/` scores the model on 26 TALK messages (English, Hindi and Hinglish) through the same checks. `serve/loadtest.py` and `serve/cost.py` give throughput, latency and the cost per million tokens. See [serve/README.md](serve/README.md#is-it-good-enough-the-tool-call-eval).
 - Privacy: on the fast tier, messages and the snapshot go to your own Modal container instead of Google. vLLM doesn't log prompts by default.
 
 Turn it on (from `worker/`):

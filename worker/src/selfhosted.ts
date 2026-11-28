@@ -19,14 +19,14 @@
 //    nothing is `pending` for the next message.
 // ─────────────────────────────────────────────────────────────
 import { GoogleGenAI } from '@google/genai';
-import { MAX_ROUNDS, QUEUED, TOOL_DEFS, validateRequest, type AgentModels, type AgentRequest, type AllowSmart, type Proposal } from './agent';
+import { TOOL_DEFS, validateRequest, type AgentModels, type AgentRequest, type AllowSmart, type Proposal } from './agent';
 import type { Chat } from './chat';
 import { AgentError, fastestThinking, geminiStatus, textOf, type Interaction, type Step } from './gemini';
 import { complete, LlmError, type LlmConfig } from './llm';
 import { buildMessages, transcript, trimHistory, userContent, type Message, type ToolCall } from './messages';
 import { SYSTEM } from './prompt';
 import { route, type Tier } from './router';
-import { check, normalize, resolvePeople, toolName } from './tools';
+import { check, MAX_ROUNDS, normalize, QUEUED, resolvePeople, toolName } from './tools';
 import { transcribe } from './transcribe';
 
 /** Ids of Worker-owned chats. Any other id (an old Gemini chat) starts a new chat. */

@@ -1,0 +1,101 @@
+{
+  "about": "Tool-call eval for the TALK agent. Each case is one message against the state below (today is Tuesday 2026-12-01). `expect` lists the calls that must come back valid after the Worker's checks (tools.ts). Arg matching: strings ignore case, lists are compared as sets, a key ending in ~ means 'contains'. `allow_extra` names calls that may also appear. `forbid` lists calls that must not. An empty `expect` means no change should be proposed (a question, a debrief, or a name that needs asking about).",
+  "state": {
+    "today": "2026-12-01",
+    "weekday": "Tuesday",
+    "now": "10:30",
+    "wallet": 24000,
+    "stats": [
+      { "id": "kno", "name": "Knowledge", "level": 3 },
+      { "id": "cha", "name": "Charm", "level": 2 },
+      { "id": "cou", "name": "Courage", "level": 1 },
+      { "id": "dil", "name": "Diligence", "level": 3 },
+      { "id": "kin", "name": "Kindness", "level": 2 },
+      { "id": "crf", "name": "Craft", "level": 2 },
+      { "id": "ath", "name": "Athleticism", "level": 1 }
+    ],
+    "bonds": [
+      { "name": "Riya Sharma", "role": "Best friend", "rank": 4, "last_seen": "3d ago", "notes": ["Loves filter coffee"], "recent_beats": ["2026-11-28: Board games at her place"] },
+      { "name": "Arjun Mehta", "role": "Lab partner", "rank": 2, "last_seen": "today", "notes": [], "recent_beats": [] },
+      { "name": "Neha Joshi", "role": "Classmate", "rank": 1, "last_seen": "9d ago", "notes": [], "recent_beats": [] },
+      { "name": "Neha Kapoor", "role": "Badminton buddy", "rank": 2, "last_seen": "5d ago", "notes": [], "recent_beats": [] }
+    ],
+    "groups": [{ "name": "Lab", "members": ["Arjun Mehta", "Neha Joshi"] }],
+    "tasks": [
+      { "id": "t_dsa", "date": "2026-12-01", "slot": "morning", "time": "", "title": "DSA practice", "note": "", "stat": "kno", "done": false, "people": [], "money": 0 },
+      { "id": "t_gym", "date": "2026-12-01", "slot": "afternoon", "time": "17:00", "title": "Gym — legs", "note": "", "stat": "ath", "done": false, "people": [], "money": 0 },
+      { "id": "t_read", "date": "2026-12-01", "slot": "evening", "time": "", "title": "Read 30 pages", "note": "", "stat": "kno", "done": false, "people": [], "money": 0 },
+      { "id": "t_shift", "date": "2026-11-30", "slot": "evening", "time": "18:00", "title": "Cafe shift", "note": "", "stat": "dil", "done": true, "people": [], "money": 3000 }
+    ],
+    "events": [{ "date": "2026-12-10", "time": "", "kind": "DUE", "title": "Physics lab report", "note": "" }],
+    "ledger": [{ "date": "2026-11-30", "label": "Cafe shift", "amount": 3000, "category": "WAGE" }],
+    "journal": []
+  },
+  "cases": [
+    { "id": "badminton-today", "lang": "en", "text": "badminton today at 4pm with Neha Kapoor",
+      "expect": [{ "name": "add_task", "args": { "date": "2026-12-01", "slot": "afternoon", "time": "16:00", "stat": "ath", "people": ["Neha Kapoor"] } }] },
+    { "id": "exam-friday", "lang": "en", "text": "chem exam friday 9am",
+      "expect": [{ "name": "add_event", "args": { "kind": "EXAM", "date": "2026-12-04", "time": "09:00" } }] },
+    { "id": "essay-due", "lang": "en", "text": "history essay due on the 20th",
+      "expect": [{ "name": "add_event", "args": { "kind": "DUE", "date": "2026-12-20" } }] },
+    { "id": "lunch-spent", "lang": "en", "text": "spent 800 on lunch",
+      "expect": [{ "name": "add_money", "args": { "amount": -800, "category": "FOOD" } }] },
+    { "id": "got-paid", "lang": "en", "text": "got paid 12000 for tutoring",
+      "expect": [{ "name": "add_money", "args": { "amount": 12000, "category": "WAGE" } }] },
+    { "id": "move-gym", "lang": "en", "text": "move the gym to 7pm",
+      "expect": [{ "name": "edit_task", "args": { "task_id": "t_gym", "time": "19:00", "slot": "evening" } }] },
+    { "id": "done-dsa", "lang": "en", "text": "finished the DSA practice",
+      "expect": [{ "name": "complete_task", "args": { "task_id": "t_dsa" } }] },
+    { "id": "coffee-arjun", "lang": "en", "text": "had coffee with Arjun, he's moving to Pune in January",
+      "expect": [
+        { "name": "log_memory", "args": { "people": ["Arjun Mehta"] } },
+        { "name": "remember_fact", "args": { "person": "Arjun Mehta", "fact~": "pune" } }
+      ] },
+    { "id": "lab-group", "lang": "en", "text": "study session with the lab group tomorrow evening",
+      "expect": [{ "name": "add_task", "args": { "date": "2026-12-02", "slot": "evening", "stat": "kno", "people": ["Arjun Mehta", "Neha Joshi"] } }] },
+    { "id": "ambiguous-neha", "lang": "en", "text": "lunch with Neha tomorrow", "expect": [] },
+    { "id": "new-bond", "lang": "en", "text": "add Kabir, my climbing partner, and plan climbing with him saturday morning",
+      "expect": [
+        { "name": "add_bond", "args": { "name~": "kabir" } },
+        { "name": "add_task", "args": { "date": "2026-12-05", "slot": "morning", "people": ["Kabir"] } }
+      ] },
+    { "id": "debrief", "lang": "en", "text": "how did I do this week?", "expect": [] },
+    { "id": "thanks", "lang": "en", "text": "thanks!", "expect": [] },
+    { "id": "lecture-tonight", "lang": "en", "text": "watch the DBMS lecture tonight",
+      "expect": [{ "name": "add_task", "args": { "date": "2026-12-01", "slot": "evening", "stat": "kno" } }] },
+    { "id": "rename-dsa", "lang": "en", "text": "rename DSA practice to LeetCode grind",
+      "expect": [{ "name": "edit_task", "args": { "task_id": "t_dsa", "title~": "leetcode" } }] },
+    { "id": "correct-unreviewed", "lang": "en", "text": "no, make the swim 8am",
+      "last_suggestions": "unreviewed ref=call_77: add_task \"Swim\" (2026-12-02 · morning 07:00)",
+      "expect": [
+        { "name": "withdraw_proposal", "args": { "ref": "call_77" } },
+        { "name": "add_task", "args": { "date": "2026-12-02", "time": "08:00", "slot": "morning" } }
+      ] },
+    { "id": "recall", "lang": "en", "text": "here's how today went: did the gym, skipped reading, had dinner with Riya",
+      "expect": [
+        { "name": "complete_task", "args": { "task_id": "t_gym" } },
+        { "name": "log_memory", "args": { "people": ["Riya Sharma"] } },
+        { "name": "write_journal", "args": { "date": "2026-12-01" } }
+      ],
+      "forbid": [{ "name": "complete_task", "args": { "task_id": "t_read" } }] },
+    { "id": "quiz-next-tuesday", "lang": "en", "text": "physics quiz next tuesday at 11",
+      "expect": [{ "name": "add_event", "args": { "kind": "EXAM", "date": "2026-12-08", "time": "11:00" } }] },
+    { "id": "yoga-kal", "lang": "hi", "text": "kal subah 7 baje yoga karna hai",
+      "expect": [{ "name": "add_task", "args": { "date": "2026-12-02", "time": "07:00", "slot": "morning", "stat": "ath" } }] },
+    { "id": "auto-fare", "lang": "hi", "text": "aaj auto mein 150 rupaye gaye",
+      "expect": [{ "name": "add_money", "args": { "amount": -150, "category": "TRANSIT" } }] },
+    { "id": "movie-friday", "lang": "hi", "text": "शुक्रवार को रिया के साथ फिल्म देखने जाना है",
+      "expect": [{ "name": "add_task", "args": { "date": "2026-12-04", "people": ["Riya Sharma"] } }] },
+    { "id": "birthday-fact", "lang": "hi", "text": "Arjun ka birthday 14 Feb ko hai, yaad rakhna",
+      "expect": [{ "name": "remember_fact", "args": { "person": "Arjun Mehta", "fact~": "14" } }],
+      "allow_extra": ["add_event"] },
+    { "id": "badminton-parso", "lang": "hi", "text": "parso shaam ko Neha Kapoor ke saath badminton",
+      "expect": [{ "name": "add_task", "args": { "date": "2026-12-03", "slot": "evening", "stat": "ath", "people": ["Neha Kapoor"] } }] },
+    { "id": "food-spent", "lang": "hi", "text": "आज खाने पर 300 खर्च किए",
+      "expect": [{ "name": "add_money", "args": { "amount": -300, "category": "FOOD" } }] },
+    { "id": "gym-done", "lang": "hi", "text": "gym ho gaya aaj",
+      "expect": [{ "name": "complete_task", "args": { "task_id": "t_gym" } }] },
+    { "id": "shift-dsa", "lang": "hi", "text": "DSA practice ko kal shift kar do",
+      "expect": [{ "name": "edit_task", "args": { "task_id": "t_dsa", "date": "2026-12-02" } }] }
+  ]
+}

@@ -27,6 +27,12 @@ export const OPENAI_TOOLS = TOOLS.map((t) => ({
   function: { name: t.name, description: t.description, parameters: t.parameters },
 }));
 
+/** Qwen3's recommended sampling for each mode. Used by llm.ts and the eval. */
+export const SAMPLING = {
+  fast: { temperature: 0.7, top_p: 0.8, top_k: 20, max_tokens: 1024 },
+  thinking: { temperature: 0.6, top_p: 0.95, top_k: 20, max_tokens: 4096 },
+} as const;
+
 /** Stored history stays under these, so the request stays short and the Durable Object value small. */
 const MAX_HISTORY_MESSAGES = 40;
 const MAX_HISTORY_CHARS = 60_000;
