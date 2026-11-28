@@ -46,7 +46,7 @@ HABI_QUANT=int4 modal run serve/llm.py::download
 HABI_QUANT=int4 modal deploy serve/llm.py    # → ...--habi-llm-int4-serve.modal.run
 ```
 
-Stop an app with `modal app stop habi-llm-int4`. Logs: `modal app logs habi-llm-fp8`.
+Stop an app with `modal app stop habi-llm-int4`. Logs: `modal app logs habi-llm-fp8`. Metrics and dashboards: [monitoring/README.md](../monitoring/README.md).
 
 ## What the vLLM flags do
 

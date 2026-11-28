@@ -14,6 +14,7 @@
 // Secrets:  npx wrangler secret put TYPESAFE_API_KEY
 //           npx wrangler secret put GEMINI_API_KEY
 //           npx wrangler secret put LLM_API_KEY      (self-hosted model)
+//           npx wrangler secret put LOKI_TOKEN       (metrics to Grafana Cloud, optional)
 // ─────────────────────────────────────────────────────────────
 import { GoogleGenAI } from '@google/genai';
 import { runAgent, type AgentRequest } from './agent';
@@ -23,7 +24,8 @@ import { verifyIdToken } from './auth';
 import { LIMITS, Quota, type QuotaKind } from './quota';
 import { classifyTask, JevError, MAX_TEXT } from './jev';
 import type { LlmConfig } from './llm';
-import { runSelfHosted } from './selfhosted';
+import { record, type AgentEvent } from './metrics';
+import { newTurnStats, runSelfHosted } from './selfhosted';
 
 export { Chat, Quota }; // Durable Object classes (per-user chats and usage counters)
 
@@ -48,6 +50,10 @@ export interface Env {
   LLM_API_KEY?: string;
   /** Wait this long for the self-hosted model's first token, then answer from Gemini. */
   LLM_FIRST_TOKEN_MS?: string;
+  /** Optional: push one metrics event per TALK request to Grafana Cloud Loki (metrics.ts). */
+  LOKI_URL?: string;
+  LOKI_USER?: string;
+  LOKI_TOKEN?: string;
 }
 
 /** The self-hosted model's settings, or null when TALK runs on Gemini only. */
@@ -93,14 +99,29 @@ async function classify(req: Request, env: Env): Promise<Response> {
   }
 }
 
-async function agent(req: Request, env: Env, { quota, uid }: Ctx): Promise<Response> {
+async function agent(req: Request, env: Env, { quota, uid, exec }: Ctx): Promise<Response> {
   // Gemini is needed either way: transcripts, the smart tier and the fallback.
   if (!env.GEMINI_API_KEY) return fail(501, 'not-found', 'Gemini key not set on the Worker.');
   const body = (await req.json()) as AgentRequest;
   const models = { fast: env.FAST_MODEL || DEFAULT_FAST_MODEL, smart: env.SMART_MODEL || DEFAULT_SMART_MODEL };
   const allowSmart = async () => (await quota.take('smart')).ok;
+  const llm = selfHosted(env);
+  const stats = newTurnStats();
+
+  // One metrics event per request, success or not.
+  const started = Date.now();
+  const metric = (ev: Partial<AgentEvent> & Pick<AgentEvent, 'backend' | 'model' | 'status'>) =>
+    record(
+      {
+        event: 'agent', tier: null, voice: !!body.audio, error: null, fallback: null, smart_limited: false,
+        ttft_ms: null, rounds: null, prompt_tokens: null, cached_tokens: null, completion_tokens: null,
+        proposals: 0, invalid_calls: null, ...ev, total_ms: Date.now() - started,
+      },
+      { url: env.LOKI_URL, user: env.LOKI_USER, token: env.LOKI_TOKEN },
+      exec,
+    );
+
   try {
-    const llm = selfHosted(env);
     if (llm) {
       const { body: reply } = await runSelfHosted(body, {
         ai: new GoogleGenAI({ apiKey: env.GEMINI_API_KEY }),
@@ -109,12 +130,32 @@ async function agent(req: Request, env: Env, { quota, uid }: Ctx): Promise<Respo
         models,
         allowSmart,
         chat: env.CHAT.get(env.CHAT.idFromName(uid)),
+        stats,
+      });
+      metric({
+        backend: stats.backend, model: stats.model, status: 200, tier: reply.route.tier, fallback: stats.fallback,
+        smart_limited: reply.route.smartLimited, ttft_ms: stats.ttftMs, rounds: stats.rounds,
+        prompt_tokens: stats.promptTokens, cached_tokens: stats.cachedTokens, completion_tokens: stats.completionTokens,
+        proposals: reply.proposals.length, invalid_calls: stats.invalidCalls,
       });
       return json(reply);
     }
-    return json(await runAgent(body, { gemini: env.GEMINI_API_KEY, jev: env.TYPESAFE_API_KEY }, models, allowSmart));
+    const reply = await runAgent(body, { gemini: env.GEMINI_API_KEY, jev: env.TYPESAFE_API_KEY }, models, allowSmart);
+    metric({
+      backend: 'gemini', model: reply.route.model, status: 200, tier: reply.route.tier,
+      smart_limited: !!reply.route.smartLimited, proposals: reply.proposals.length,
+    });
+    return json(reply);
   } catch (e) {
-    if (e instanceof AgentError) return fail(e.status, e.code, e.message);
+    // On the self-hosted path, say which model failed and whether vLLM had been skipped.
+    const failure = llm
+      ? { backend: stats.backend, model: stats.model || llm.model, fallback: stats.fallback }
+      : { backend: 'gemini' as const, model: models.fast };
+    if (e instanceof AgentError) {
+      metric({ ...failure, status: e.status, error: e.code });
+      return fail(e.status, e.code, e.message);
+    }
+    metric({ ...failure, status: 500, error: 'internal' });
     throw e;
   }
 }

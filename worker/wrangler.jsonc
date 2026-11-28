@@ -32,6 +32,9 @@
     "LLM_URL": "",
     "LLM_MODEL": "qwen3-8b",
     // No token from the self-hosted model by then (a cold start) → Gemini answers.
-    "LLM_FIRST_TOKEN_MS": "8000"
+    "LLM_FIRST_TOKEN_MS": "8000",
+    // Optional metrics push to Grafana Cloud Loki (monitoring/README.md). Token: npx wrangler secret put LOKI_TOKEN
+    "LOKI_URL": "",
+    "LOKI_USER": ""
   }
 }

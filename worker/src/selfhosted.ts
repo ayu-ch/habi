@@ -47,6 +47,8 @@ export interface SelfHostedDeps {
   allowSmart: AllowSmart;
   /** This user's chats. */
   chat: DurableObjectStub<Chat>;
+  /** Filled in as the turn goes, so the caller can log it even if the turn fails. */
+  stats: TurnStats;
 }
 
 /** What happened in one turn, for logs and metrics. */
@@ -63,6 +65,11 @@ export interface TurnStats {
   completionTokens: number;
   invalidCalls: number;
 }
+
+export const newTurnStats = (): TurnStats => ({
+  backend: 'vllm', model: '', fallback: null, rounds: 0, ttftMs: null,
+  promptTokens: 0, cachedTokens: 0, completionTokens: 0, invalidCalls: 0,
+});
 
 interface Call {
   id: string;
@@ -213,10 +220,7 @@ export async function runSelfHosted(req: AgentRequest, deps: SelfHostedDeps) {
   let smartLimited = wanted === 'smart' && !(Date.now() >= smartBlockedUntil && (await deps.allowSmart()));
   timings.push(`route ${wanted} (${r.reason}${r.confidence != null ? ` ${r.confidence.toFixed(2)}` : ''}${r.ms != null ? ` ${r.ms}ms` : ''})`);
 
-  const stats: TurnStats = {
-    backend: 'vllm', model: '', fallback: null, rounds: 0, ttftMs: null,
-    promptTokens: 0, cachedTokens: 0, completionTokens: 0, invalidCalls: 0,
-  };
+  const { stats } = deps;
   const latest = userContent(state, words, lastSuggestions, audio ? 'transcribed' : null);
   const vllm = (thinking: boolean) => () => vllmResponder(deps.llm, history, latest, thinking, stats);
   const gemini = (model: string) => () => geminiResponder(deps.ai, model, history, latest, null);
@@ -233,6 +237,8 @@ export async function runSelfHosted(req: AgentRequest, deps: SelfHostedDeps) {
   let answer: Answer | null = null;
   for (let i = 0; !answer; i++) {
     responder = chain[i]();
+    stats.backend = responder.backend;
+    stats.model = responder.model;
     try {
       answer = await responder.start();
     } catch (e) {
@@ -251,8 +257,6 @@ export async function runSelfHosted(req: AgentRequest, deps: SelfHostedDeps) {
     }
   }
   responder = responder!;
-  stats.backend = responder.backend;
-  stats.model = responder.model;
   timings.push(`round 0 by ${responder.model} at ${Date.now() - t0}ms${stats.fallback ? ` (vLLM skipped: ${stats.fallback})` : ''}`);
 
   // Rounds: check each call. Only invalid calls go back to the model.
@@ -320,6 +324,5 @@ export async function runSelfHosted(req: AgentRequest, deps: SelfHostedDeps) {
         fallback: stats.fallback,
       },
     },
-    stats,
   };
 }

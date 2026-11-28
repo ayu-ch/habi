@@ -89,6 +89,7 @@ app ──▶ Worker ──(Jev: fast)──▶ Modal: vLLM, Qwen3-8B ──(col
 - **Warm-up.** Opening TALK calls `/warm`, which pings the model's `/health`, so a container is starting before the first message.
 - **Voice** is transcribed first, since Qwen3 reads text. If the transcript comes back empty, Gemini hears the audio itself.
 - Tool calls go through the same checks as on Gemini (`tools.ts`). Arguments that aren't valid JSON count as an invalid call and go back to the model to fix.
+- **Metrics.** Every request logs one event: who answered, time to first token, tokens and cached tokens, fallbacks, invalid calls and errors. Dashboards and alerts: [monitoring/README.md](monitoring/README.md).
 - Privacy: on the fast tier, messages and the snapshot go to your own Modal container instead of Google. vLLM doesn't log prompts by default.
 
 Turn it on (from `worker/`):
