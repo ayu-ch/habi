@@ -23,10 +23,9 @@ import { GoogleGenAI } from '@google/genai';
 import { AgentError, checkAudio, fastestThinking, geminiStatus, textOf, type Interaction, type Step } from './gemini';
 import { SYSTEM } from './prompt';
 import { route, type Tier } from './router';
-import { AppState, check, normalize, resolvePeople, toolName, TOOLS } from './tools';
+import { AppState, check, MAX_ROUNDS, normalize, QUEUED, resolvePeople, toolName, TOOLS } from './tools';
 import { transcribe } from './transcribe';
 
-export const MAX_ROUNDS = 4; // model calls per user message (only >1 when a call needs fixing)
 /** After the fast model answers, how long to still wait for Jev's routing. */
 const ROUTE_GRACE_MS = 700;
 /** After the smart model hits its quota (e.g. 20/day on the free tier), skip it for this long. */
@@ -35,7 +34,6 @@ const SMART_COOLDOWN_MS = 10 * 60_000;
 let smartBlockedUntil = 0;
 const MAX_TEXT = 4000;
 const MAX_STATE = 80_000; // bytes of JSON
-export const QUEUED = 'Queued for the user to confirm.';
 
 /** A function call from the previous turn whose result is still owed to the model. */
 interface PendingCall {

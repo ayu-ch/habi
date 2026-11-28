@@ -9,7 +9,7 @@
 // answers from Gemini instead.
 // ─────────────────────────────────────────────────────────────
 import type { Message, ToolCall } from './messages';
-import { OPENAI_TOOLS } from './messages';
+import { OPENAI_TOOLS, SAMPLING } from './messages';
 
 export interface LlmConfig {
   /** Base URL, e.g. https://<workspace>--habi-llm-fp8-serve.modal.run */
@@ -96,10 +96,7 @@ export async function complete(cfg: LlmConfig, opts: CompleteOptions): Promise<C
           tool_choice: opts.tools ? 'auto' : 'none',
           stream: true,
           stream_options: { include_usage: true },
-          // Qwen3's recommended sampling for each mode.
-          ...(opts.thinking
-            ? { temperature: 0.6, top_p: 0.95, top_k: 20, max_tokens: 4096 }
-            : { temperature: 0.7, top_p: 0.8, top_k: 20, max_tokens: 1024 }),
+          ...(opts.thinking ? SAMPLING.thinking : SAMPLING.fast),
           chat_template_kwargs: { enable_thinking: opts.thinking },
         }),
         signal: ctrl.signal,
