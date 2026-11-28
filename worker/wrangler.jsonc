@@ -6,9 +6,18 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-05-01",
   "observability": { "enabled": true },
-  // Per-user usage counters (src/quota.ts). SQLite-backed Durable Objects work on the Free plan.
-  "durable_objects": { "bindings": [{ "name": "QUOTA", "class_name": "Quota" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Quota"] }],
+  // Per-user usage counters (src/quota.ts) and, for the self-hosted model, per-user chats (src/chat.ts).
+  // SQLite-backed Durable Objects work on the Free plan.
+  "durable_objects": {
+    "bindings": [
+      { "name": "QUOTA", "class_name": "Quota" },
+      { "name": "CHAT", "class_name": "Chat" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["Quota"] },
+    { "tag": "v2", "new_sqlite_classes": ["Chat"] }
+  ],
   "vars": {
     // Not secret — the same ID is in the app's Firebase config.
     "FIREBASE_PROJECT_ID": "habi-82ac6",
@@ -16,6 +25,13 @@
     "ALLOWED_EMAILS": "chandekarayush@gmail.com",
     // Talk-agent models. Jev routes each message: quick ones to FAST, the rest to SMART.
     "FAST_MODEL": "gemini-3.5-flash-lite",
-    "SMART_MODEL": "gemini-3.8-flash"
+    "SMART_MODEL": "gemini-3.8-flash",
+    // Self-hosted fast tier (serve/llm.py, README-AGENT.md). "vllm" turns it on, "gemini" keeps TALK on Gemini only.
+    // The key is a secret: npx wrangler secret put LLM_API_KEY
+    "AGENT_BACKEND": "gemini",
+    "LLM_URL": "",
+    "LLM_MODEL": "qwen3-8b",
+    // No token from the self-hosted model by then (a cold start) → Gemini answers.
+    "LLM_FIRST_TOKEN_MS": "8000"
   }
 }

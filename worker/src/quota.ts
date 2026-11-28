@@ -11,7 +11,7 @@
 // ─────────────────────────────────────────────────────────────
 import { DurableObject } from 'cloudflare:workers';
 
-export type QuotaKind = 'agent' | 'smart' | 'classify';
+export type QuotaKind = 'agent' | 'smart' | 'classify' | 'warm';
 
 export interface Limit {
   perMinute: number;
@@ -23,6 +23,7 @@ export const LIMITS: Record<QuotaKind, Limit> = {
   agent: { perMinute: 6, perDay: 60 }, // TALK messages
   smart: { perMinute: 3, perDay: 5 }, // smart-model replies (the scarce one)
   classify: { perMinute: 30, perDay: 300 }, // Jev task auto-fill while typing
+  warm: { perMinute: 4, perDay: 100 }, // waking the self-hosted model when TALK opens
 };
 
 export type TakeResult =

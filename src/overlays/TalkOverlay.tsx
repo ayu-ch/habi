@@ -123,13 +123,21 @@ function Proposals({ item, index }: { item: ChatItem; index: number }) {
   );
 }
 
-/** Which model Jev picked for this reply, e.g. "▸ JEV → FAST · 190 MS". */
+/**
+ * Which model answered, e.g. "▸ JEV → FAST · 190 MS", or with the
+ * self-hosted tier "▸ JEV → FAST · QWEN3-8B · 190 MS". When the
+ * self-hosted model was cold or down: "▸ SELF-HOSTED COLD → GEMINI-…".
+ */
 function RouteTag({ route }: { route: Route }) {
-  const label = route.smartLimited
-    ? `▸ JEV → SMART · DAILY LIMIT, FAST USED`
-    : route.ms != null
-      ? `▸ JEV → ${route.tier.toUpperCase()} · ${route.ms} MS`
-      : `▸ ${route.tier.toUpperCase()} MODEL`;
+  const label = route.fallback
+    ? `▸ SELF-HOSTED ${route.fallback.toUpperCase()} → ${route.model.toUpperCase()}`
+    : route.backend === 'vllm'
+      ? `▸ JEV → ${route.tier.toUpperCase()} · ${route.model.toUpperCase()}${route.ms != null ? ` · ${route.ms} MS` : ''}`
+      : route.smartLimited
+        ? `▸ JEV → SMART · DAILY LIMIT, FAST USED`
+        : route.ms != null
+          ? `▸ JEV → ${route.tier.toUpperCase()} · ${route.ms} MS`
+          : `▸ ${route.tier.toUpperCase()} MODEL`;
   return <Text style={{ fontFamily: FONT.monoB, fontSize: 8, letterSpacing: 1.2, color: route.tier === 'fast' ? C.muted : C.red, marginTop: 5 }}>{label}</Text>;
 }
 

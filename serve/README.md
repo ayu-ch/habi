@@ -1,6 +1,6 @@
 # Self-hosted LLM (Qwen3-8B on vLLM, on Modal)
 
-TALK's fast tier can run on our own model instead of Gemini: **Qwen3-8B**, served by **vLLM** on a **Modal** GPU. vLLM exposes an OpenAI-compatible API with streaming and tool calling. Modal gives it an HTTPS URL, and the Cloudflare Worker calls it.
+TALK's fast tier can run on our own model instead of Gemini: **Qwen3-8B**, served by **vLLM** on a **Modal** GPU. vLLM exposes an OpenAI-compatible API with streaming and tool calling. Modal gives it an HTTPS URL, and the Cloudflare Worker calls it. Hard messages still go to Gemini, and Gemini also covers for the server when it's starting up or down (see [README-AGENT.md](../README-AGENT.md#self-hosted-fast-tier)).
 
 ## Why these choices
 
@@ -31,6 +31,14 @@ modal deploy serve/llm.py
 VLLM_API_KEY=$KEY modal run serve/llm.py
 ```
 
+Then point the Worker at it (from `worker/`):
+
+```bash
+npx wrangler secret put LLM_API_KEY      # paste $KEY
+# in wrangler.jsonc: "AGENT_BACKEND": "vllm", "LLM_URL": "<the URL from step 3>"
+npx wrangler deploy
+```
+
 For the INT4 comparison, deploy the second variant next to the first:
 
 ```bash
@@ -56,6 +64,8 @@ The API key guards `/v1/*`. `/health` and `/metrics` stay open, and they expose 
 ## Cold starts
 
 Modal scales to zero, so the first request after an idle period waits for a container to start and vLLM to load. The smoke test prints how long that took.
+
+The Worker doesn't make the user wait for it. If no token arrives within `LLM_FIRST_TOKEN_MS` (8 s by default), it answers from Gemini and logs the fallback. The app also calls `/warm` when TALK opens, so a container is usually starting before the first message. Check in Modal's dashboard that a container keeps booting after the Worker stops waiting.
 
 What to try next to make cold starts shorter, and to measure each change:
 - `HABI_EAGER=1` skips torch.compile and CUDA graph capture. It boots faster and decodes slower.

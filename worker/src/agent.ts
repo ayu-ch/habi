@@ -26,7 +26,7 @@ import { route, type Tier } from './router';
 import { AppState, check, normalize, resolvePeople, toolName, TOOLS } from './tools';
 import { transcribe } from './transcribe';
 
-const MAX_ROUNDS = 4; // model calls per user message (only >1 when a call needs fixing)
+export const MAX_ROUNDS = 4; // model calls per user message (only >1 when a call needs fixing)
 /** After the fast model answers, how long to still wait for Jev's routing. */
 const ROUTE_GRACE_MS = 700;
 /** After the smart model hits its quota (e.g. 20/day on the free tier), skip it for this long. */
@@ -35,7 +35,7 @@ const SMART_COOLDOWN_MS = 10 * 60_000;
 let smartBlockedUntil = 0;
 const MAX_TEXT = 4000;
 const MAX_STATE = 80_000; // bytes of JSON
-const QUEUED = 'Queued for the user to confirm.';
+export const QUEUED = 'Queued for the user to confirm.';
 
 /** A function call from the previous turn whose result is still owed to the model. */
 interface PendingCall {
@@ -58,7 +58,7 @@ export interface Proposal {
   input: Record<string, unknown>;
 }
 
-const TOOL_DEFS = TOOLS.map((t) => ({ type: 'function' as const, ...t }));
+export const TOOL_DEFS = TOOLS.map((t) => ({ type: 'function' as const, ...t }));
 
 const queued = (p: PendingCall): Step => ({ type: 'function_result', call_id: p.call_id, name: p.name, result: QUEUED });
 
@@ -76,8 +76,9 @@ export interface AgentModels {
 /** Asks the caller's per-user quota whether a smart-model reply is allowed (and counts it). */
 export type AllowSmart = () => Promise<boolean>;
 
-export async function runAgent(req: AgentRequest, keys: AgentKeys, models: AgentModels, allowSmart: AllowSmart) {
-  const { session, state, lastSuggestions } = req;
+/** Check a TALK request (shared with the self-hosted path, selfhosted.ts). */
+export function validateRequest(req: AgentRequest): { text: string; audio: { data: string; mimeType: string } | null; state: AppState } {
+  const { state } = req;
   const text = typeof req.text === 'string' ? req.text.trim() : '';
   const audio = req.audio ? checkAudio(req.audio) : null;
   if (!audio && (!text || text.length > MAX_TEXT)) {
@@ -86,6 +87,12 @@ export async function runAgent(req: AgentRequest, keys: AgentKeys, models: Agent
   if (!state || typeof state.today !== 'string' || JSON.stringify(state).length > MAX_STATE) {
     throw new AgentError(400, 'invalid-argument', 'Missing or oversized app state.');
   }
+  return { text, audio, state };
+}
+
+export async function runAgent(req: AgentRequest, keys: AgentKeys, models: AgentModels, allowSmart: AllowSmart) {
+  const { session, lastSuggestions } = req;
+  const { text, audio, state } = validateRequest(req);
 
   const ai = new GoogleGenAI({ apiKey: keys.gemini });
   const t0 = Date.now();
