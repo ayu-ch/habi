@@ -14,7 +14,8 @@
       "url": "https://u.expo.dev/3ed8b7e6-d2fd-4a36-af6a-9fc85641a0ac"
     },
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.chandekarayush.personalifetracker"
     },
     "android": {
       "adaptiveIcon": {
