@@ -10,6 +10,7 @@ bills while it's up.
   modal run serve/llm.py::download            # weights into a Volume, once (CPU only)
   modal deploy serve/llm.py                   # FP8 on an L4
   HABI_QUANT=int4 modal deploy serve/llm.py   # same model in 4-bit AWQ, as a second app
+  HABI_SPEC=eagle3 modal deploy serve/llm.py  # plus Red Hat's EAGLE-3 draft (app habi-llm-fp8-eagle3)
   VLLM_API_KEY=<same string> modal run serve/llm.py   # smoke test: one tool call
 
 See serve/README.md.
@@ -33,6 +34,12 @@ MODELS = {
     "bf16": "Qwen/Qwen3-8B",  # unquantized, for reference
 }
 MODEL = MODELS[QUANT]
+# Speculative decoding. "eagle3" adds Red Hat's EAGLE-3 draft for Qwen3-8B:
+# it proposes 3 tokens a step and the 8B model checks them in one pass.
+SPEC = os.environ.get("HABI_SPEC", "")
+if SPEC not in ("", "eagle3"):
+    raise SystemExit(f"HABI_SPEC is empty or eagle3, not {SPEC!r}")
+DRAFT = "RedHatAI/Qwen3-8B-speculator.eagle3"
 SERVED_NAME = "qwen3-8b"  # what clients put in "model"
 VLLM_VERSION = "0.34.0"
 
@@ -45,13 +52,13 @@ SCALEDOWN_SECONDS = 5 * MINUTES
 # Skip torch.compile and CUDA graph capture: boots faster, decodes slower.
 ENFORCE_EAGER = os.environ.get("HABI_EAGER", "0") == "1"
 
-app = modal.App(f"habi-llm-{QUANT}")
+app = modal.App(f"habi-llm-{QUANT}" + (f"-{SPEC}" if SPEC else ""))
 
 image = (
     modal.Image.debian_slim(python_version="3.12")
     .uv_pip_install(f"vllm=={VLLM_VERSION}", "huggingface-hub")
     # The container imports this file again, so it needs the same settings.
-    .env({"HABI_QUANT": QUANT, "HABI_EAGER": "1" if ENFORCE_EAGER else "0", "HF_XET_HIGH_PERFORMANCE": "1"})
+    .env({"HABI_QUANT": QUANT, "HABI_SPEC": SPEC, "HABI_EAGER": "1" if ENFORCE_EAGER else "0", "HF_XET_HIGH_PERFORMANCE": "1"})
 )
 
 # Weights and vLLM's compile cache live in Volumes, so a cold start reads
@@ -66,9 +73,10 @@ def download():
     """Fetch the weights into the Volume. Runs on CPU, so it costs almost nothing."""
     from huggingface_hub import snapshot_download
 
-    path = snapshot_download(MODEL, ignore_patterns=["*.pt", "*.bin", "*.pth"])
+    for repo in [MODEL] + ([DRAFT] if SPEC else []):
+        path = snapshot_download(repo, ignore_patterns=["*.pt", "*.bin", "*.pth"])
+        print(f"{repo} is in the Volume at {path}")
     hf_cache.commit()
-    print(f"{MODEL} is in the Volume at {path}")
 
 
 def vllm_command() -> list[str]:
@@ -91,6 +99,9 @@ def vllm_command() -> list[str]:
         "--enable-prefix-caching",
         "--enable-prompt-tokens-details",
     ]
+    if SPEC == "eagle3":
+        spec = {"method": "eagle3", "model": DRAFT, "num_speculative_tokens": 3}
+        cmd += ["--speculative-config", json.dumps(spec)]
     if ENFORCE_EAGER:
         cmd.append("--enforce-eager")
     return cmd
