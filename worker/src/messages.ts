@@ -37,23 +37,39 @@ export const SAMPLING = {
 const MAX_HISTORY_MESSAGES = 40;
 const MAX_HISTORY_CHARS = 60_000;
 
-const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const DAY_MS = 86_400_000;
 
 /**
- * The app state plus the next 14 days with their weekdays ("Fri 2026-12-04"),
- * so the model looks up "Friday" or "kal" instead of counting days from
- * today. Small models count wrong (the eval's date cases), lookups they get.
+ * The app state plus `dates`: the dates people say, already worked out
+ * ("tomorrow", "Friday", "parso"), so the model looks each one up by name
+ * instead of counting. A plain list of the next 14 days fixed the 4B but
+ * not Qwen3-8B, which still picked the wrong entry (Friday → a Wednesday),
+ * so every phrase maps straight to one date.
  */
 export function withCalendar(state: unknown): unknown {
   const today = (state as { today?: unknown } | null)?.today;
   if (typeof today !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(today)) return state;
   const t = Date.parse(`${today}T00:00:00Z`);
   if (Number.isNaN(t)) return state;
-  const next_days = Array.from({ length: 14 }, (_, i) => {
-    const d = new Date(t + (i + 1) * 86_400_000);
-    return `${DAYS[d.getUTCDay()]} ${d.toISOString().slice(0, 10)}`;
-  });
-  return { ...(state as object), next_days };
+  const day = (n: number) => {
+    const d = new Date(t + n * DAY_MS);
+    return { iso: d.toISOString().slice(0, 10), name: WEEKDAYS[d.getUTCDay()] };
+  };
+  const label = (n: number) => `${day(n).iso} (${day(n).name})`;
+  // Seven days in a row hold each weekday exactly once.
+  const week = (from: number) =>
+    Object.fromEntries(Array.from({ length: 7 }, (_, i) => [day(from + i).name, day(from + i).iso]));
+  const dates = {
+    day_before_yesterday: label(-2),
+    yesterday: label(-1),
+    today: label(0),
+    tomorrow: label(1),
+    day_after_tomorrow: label(2),
+    coming: week(1), // the next 7 days: "Friday", "next Tuesday"
+    week_after: week(8), // the 7 after those: "Friday after next"
+  };
+  return { ...(state as object), dates };
 }
 
 /**

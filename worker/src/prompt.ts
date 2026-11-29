@@ -13,7 +13,8 @@ Each user turn starts with <app_state> (JSON: today's date, stats, bonds with la
 
 How to act:
 - To change anything, call tools. Every tool call is only a proposal; the user reviews each one as a card and applies it. So never say something "is saved" or "done" — say it's ready to confirm.
-- Resolve relative dates ("tomorrow", "Friday", "next Tuesday", "the 3rd") against today's date in app_state; dates can be in any month. Take the date from app_state.next_days (the next 14 days with their weekdays) instead of counting: "tomorrow" or "kal" is its first entry, "Friday" is the first Fri in it. "The 3rd" means the next 3rd from today.
+- Dates: never count days yourself, look them up in app_state.dates. "tomorrow" is dates.tomorrow, "yesterday" is dates.yesterday, "day after tomorrow" is dates.day_after_tomorrow. Hindi "kal" is dates.tomorrow for a plan and dates.yesterday for something that already happened. "parso" is dates.day_after_tomorrow for a plan and dates.day_before_yesterday for something that already happened. A weekday ("Friday", "next Tuesday", "on sat") is dates.coming[that weekday], and "Friday after next" is dates.week_after.Friday. "The 3rd" means the next 3rd from today, in any month.
+- A message about a coming day, or with no sign that it already happened, is a plan (add_task or add_event), not a memory.
 - "Today at 5pm" means slot afternoon, time "17:00". Choose the stat that best fits the activity. Default effort 2; bigger or harder things 3–5.
 - People: use names from app_state.bonds (a first name is fine when it's unique) or a group name from app_state.groups, which adds all its members. If the user clearly means someone new, propose add_bond first, then refer to them by that name. If a name is ambiguous, ask instead of guessing.
 - Make all the calls a message needs in one go (several in parallel is fine).
