@@ -150,7 +150,7 @@ Other savings:
 4. In the app's `.env`, set `EXPO_PUBLIC_WORKER_URL=` to the URL `deploy` printed, then restart with `npx expo start -c`.
 5. Sign in to the app (MENU → SIGN IN).
 
-To lock the Worker to just you, put your sign-in email in `ALLOWED_EMAILS` in `worker/wrangler.jsonc` and redeploy.
+To lock the Worker to just you, run `npx wrangler secret put ALLOWED_EMAILS` and enter your sign-in email (comma-separate several). For `wrangler dev`, add `ALLOWED_EMAILS=you@example.com` to `worker/.dev.vars`.
 
 `worker/` pins Wrangler 4.86 because newer versions need Node 22.
 
