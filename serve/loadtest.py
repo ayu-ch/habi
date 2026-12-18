@@ -83,7 +83,10 @@ def run(url: str, seconds: int, prompt_tokens: int, prefix_tokens: int, output_t
         "--disable-console-interactive",
     ]
     print("guidellm run --backend", backend + ",api_key=***", *cmd[4:])
-    subprocess.run(cmd, check=True)
+    # Not check=True: its CalledProcessError prints the whole command, API key included.
+    rc = subprocess.run(cmd).returncode
+    if rc != 0:
+        raise RuntimeError(f"guidellm exited with code {rc} (its log is above)")
     return {name: (out / f"report.{name}").read_bytes() for name in ("json", "html")}
 
 
