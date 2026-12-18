@@ -2,13 +2,61 @@
 
 TALK's fast tier can run on our own model instead of Gemini: **Qwen3-8B**, served by **vLLM** on a **Modal** GPU. vLLM exposes an OpenAI-compatible API with streaming and tool calling. Modal gives it an HTTPS URL, and the Cloudflare Worker calls it. Hard messages still go to Gemini, and Gemini also covers for the server when it's starting up or down (see [README-AGENT.md](../README-AGENT.md#self-hosted-fast-tier)).
 
+## Results
+
+Measured on Nov 30, 2026: one Modal L4 in us-east, vLLM 0.34.0, `Qwen/Qwen3-8B-FP8` with thinking off. The EAGLE-3 runs add Red Hat's draft model (`RedHatAI/Qwen3-8B-speculator.eagle3`), which proposes 3 tokens per step.
+
+**Accuracy and turn latency**, from the [tool-call eval](#is-it-good-enough-the-tool-call-eval) (26 cases × 3 runs). The eval ran from a laptop in India, so turn times include the round trip to us-east, for Gemini too. All three rows use the same prompt (commit `14ae7c9`).
+
+| | Passed | English | Hindi | Turn p50 | Turn p95 | First token p50 |
+|---|---|---|---|---|---|---|
+| Gemini Flash-Lite (API) | 66/78 (84.6%) | 45/54 | 21/24 | 3.9 s | 4.6 s | not streamed |
+| Qwen3-8B FP8 | 66/78 (84.6%) | 45/54 | 21/24 | 3.6 s | 7.2 s | 1.2 s |
+| Qwen3-8B FP8 + EAGLE-3 | 66/78 (84.6%) | 45/54 | 21/24 | **2.0 s** | 4.9 s | 0.9 s |
+
+The self-hosted runs sent 2 turns at a time, Gemini 1. A later prompt change (journal entries only when asked) lifted Gemini to 71/78. The L4 runs were not repeated with it.
+
+**EAGLE-3**, from vLLM's `/metrics` during the eval: 2.45 tokens per step (2,998 of 6,213 drafted tokens accepted, 48.3%, over 2,071 steps). Acceptance by draft position: 69%, 47%, 29%. Accuracy is unchanged, because the target model checks every drafted token.
+
+**Load test** ([guidellm](#load-test) 0.8.1, client in a Modal CPU container next to the server). Each request is shaped like a TALK turn: 4,100 prompt tokens (2,700 shared prefix + 1,400 unique) and 65 output tokens, 60 s per rate.
+
+| | FP8 | FP8 + EAGLE-3 |
+|---|---|---|
+| **One request at a time** | | |
+| Requests/s | 0.30 | 0.42 |
+| Output tokens/s | 19.5 | 27.1 |
+| TTFT p50 / p99 | 941 / 1,977 ms | 798 / 1,880 ms |
+| ITL p50 / p99 | 35.3 / 35.6 ms | 22.9 / 31.1 ms |
+| **Constant 0.64 requests/s** | | |
+| TTFT p50 / p99 | 1,049 / 2,649 ms | 976 / 2,570 ms |
+| ITL p50 / p99 | 56.3 / 58.6 ms | 35.4 / 52.1 ms |
+| **Ceiling (31 requests in flight)** | | |
+| Requests/s | 0.68 | 0.77 |
+| Output tokens/s | 44 | 50 |
+| ITL p50 | 449 ms | 309 ms |
+| **$ per 1M output tokens** ([cost.py](#cost-per-million-tokens), GPU kept busy) | | |
+| One at a time / ceiling | $11.40 / $5.00 | $8.21 / $4.46 |
+
+**Prefix cache:** 97.5% of prompt tokens hit the cache during the eval. In the load test it was 63.8%, close to its design (2,700 of 4,100 tokens shared = 66%).
+
+**Cold start:** about 100 s of vLLM startup once the compile cache is warm (13 s loading weights, 59 s engine start, 14 s capturing CUDA graphs), plus however long Modal takes to find a free L4 (from 0 to over 9 minutes in these runs).
+
+What the numbers say:
+- **Decode is limited by memory bandwidth.** One request at a time, every new token reads all the weights: about 8.8 GB at the L4's ~300 GB/s is 29 ms, and the measured ITL is 35 ms. vLLM runs this block-scaled FP8 checkpoint with its Marlin weight-only kernel (FP8 weights, 16-bit math), so FP8 halves the bytes read, not the math.
+- **EAGLE-3 turns one weight read into 2.45 tokens.** ITL falls from 35 to 23 ms and the median turn from 3.6 to 2.0 s, about 2× faster than Gemini Flash-Lite at the same accuracy.
+- **EAGLE-3 helped all the way to the L4's ceiling.** With 4,100-token prompts, the L4 runs out of prefill compute at about 0.7 to 0.8 requests/s, before decode batches grow big enough for the draft's extra work to cost more than it saves.
+- **Gemini's tail is tighter:** p95 4.6 s against 4.9 s with EAGLE-3.
+- **Caveat:** in the FP8-only ceiling test, guidellm warned that its own request dispatch fell behind (p95 56 s late), so FP8's ceiling may be understated.
+
+The raw reports aren't committed, because they contain the server's URL. The commands to reproduce them are in the sections below.
+
 ## Why these choices
 
 | Choice | Why |
 |---|---|
 | Modal, scale to zero | Pay per second while a container is up, nothing while idle. No server to run or tunnel to keep open. |
 | L4 GPU (24 GB, Ada) | Runs Qwen3-8B in both FP8 and INT4, so the quantization comparison runs on the same card. An A10G (Ampere) has no FP8, and a T4 has neither FP8 nor bf16. |
-| `Qwen/Qwen3-8B-FP8` by default | FP8 weights are half the size of bf16 and use the L4's FP8 tensor cores, with accuracy close to bf16. `HABI_QUANT=int4` serves the 4-bit AWQ checkpoint instead. |
+| `Qwen/Qwen3-8B-FP8` by default | FP8 weights are half the size of bf16, so each decode step reads half the bytes, with accuracy close to bf16. vLLM runs this block-scaled checkpoint with its Marlin weight-only kernel (FP8 weights, 16-bit math), not the L4's FP8 tensor cores. `HABI_QUANT=int4` serves the 4-bit AWQ checkpoint instead. |
 | Weights in a Modal Volume | A cold start reads them from disk instead of downloading 9 GB. vLLM's compile cache is kept in a second Volume. |
 | `max_containers=1` | One GPU at most, so a bug or a flood of requests can't run up the bill. Raise it for load tests. |
 
