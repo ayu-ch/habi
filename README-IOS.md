@@ -48,4 +48,4 @@ The workflow's `channel` input picks the channel the build listens to. Leave it 
 
 ## Cost
 
-The repo is private. GitHub's free plan includes 2,000 Actions minutes a month, and macOS minutes count ten times, so that is about 200 macOS minutes, or roughly 8 builds. Updates through EAS Update don't use any. Check **Settings → Billing** for your current usage.
+The repo is public, so GitHub Actions is free, including the macOS runner. If it becomes private, macOS minutes count ten times against the plan's monthly minutes. Updates through EAS Update don't use any. Check **Settings → Billing** for your current usage.

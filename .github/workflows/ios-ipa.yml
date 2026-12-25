@@ -2,6 +2,7 @@
 # (README-IOS.md). LiveContainer signs guest apps with its own certificate,
 # so no Apple Developer account is needed. Run it from the Actions tab:
 # "iOS IPA (unsigned)" → Run workflow. The IPA is attached to the run.
+# The repo is public, so the macOS runner is free.
 name: iOS IPA (unsigned)
 
 on:
