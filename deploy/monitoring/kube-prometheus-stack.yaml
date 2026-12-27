@@ -1,0 +1,91 @@
+# Values for prometheus-community/kube-prometheus-stack: Prometheus Operator, Prometheus,
+# Alertmanager, Grafana, kube-state-metrics and node-exporter.
+# Trimmed to fit one small node (kind). The notes say what production changes.
+
+# Short names: kps-prometheus, kps-alertmanager, kps-operator
+fullnameOverride: kps
+
+# kind runs these control-plane parts without metrics endpoints that Prometheus can reach,
+# so scraping them would only raise "target down" alerts. Managed clusters (GKE, EKS) hide them too.
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeEtcd:
+  enabled: false
+kubeProxy:
+  enabled: false
+defaultRules:
+  rules:
+    etcd: false
+    kubeControllerManager: false
+    kubeSchedulerAlerting: false
+    kubeSchedulerRecording: false
+    kubeProxy: false
+    windows: false
+
+prometheus:
+  prometheusSpec:
+    scrapeInterval: 15s
+    # Keep data for 1 day or 400 MB, whichever comes first. Without the size cap, a laptop disk
+    # filled up overnight (531 MB in 10 hours). Production: weeks on a PersistentVolume sized for it,
+    # or remote write to long-term storage, and an alert before the disk fills.
+    retention: 1d
+    retentionSize: 400MB
+    # Pick up ServiceMonitors, PodMonitors, rules and scrape configs from every namespace,
+    # not only the ones labelled with this Helm release
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    scrapeConfigSelectorNilUsesHelmValues: false
+    probeSelectorNilUsesHelmValues: false
+    resources:
+      requests:
+        cpu: 100m
+        memory: 400Mi
+      limits:
+        memory: 1Gi
+
+alertmanager:
+  alertmanagerSpec:
+    resources:
+      requests:
+        cpu: 10m
+        memory: 32Mi
+      limits:
+        memory: 128Mi
+  # Production: a route per severity to Slack or PagerDuty. Here alerts only show in the UI.
+
+grafana:
+  # The admin password is random (not the chart's old default). Read it with:
+  #   kubectl -n monitoring get secret monitoring-grafana -o jsonpath='{.data.admin-password}' | base64 -d
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 384Mi
+
+kube-state-metrics:
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      memory: 128Mi
+
+prometheus-node-exporter:
+  resources:
+    requests:
+      cpu: 10m
+      memory: 16Mi
+    limits:
+      memory: 64Mi
+
+prometheusOperator:
+  resources:
+    requests:
+      cpu: 20m
+      memory: 64Mi
+    limits:
+      memory: 256Mi

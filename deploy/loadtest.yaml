@@ -1,0 +1,46 @@
+# Steady load on habi-llm from inside the cluster, to watch the queue, autoscaling and alerts.
+#   kubectl -n habi apply -f deploy/loadtest.yaml
+#   kubectl -n habi get hpa,pods -w
+#   kubectl -n habi logs job/loadtest -f        # one line per request: HTTP status and time
+# It stops by itself after SECONDS_TO_RUN. Run it again with: kubectl -n habi delete job loadtest, then apply.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: loadtest
+  namespace: habi
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 600
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: load
+          image: curlimages/curl:8.24.0
+          env:
+            - name: API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: habi-llm
+                  key: api-key
+            # Each worker sends one request at a time, back to back
+            - name: WORKERS
+              value: "8"
+            - name: SECONDS_TO_RUN
+              value: "180"
+          command: ["sh", "-c"]
+          args:
+            - |
+              end=$(( $(date +%s) + SECONDS_TO_RUN ))
+              worker() {
+                while [ "$(date +%s)" -lt "$end" ]; do
+                  curl -s -o /dev/null -w "%{http_code} %{time_total}s\n" --max-time 120 \
+                    -H "Authorization: Bearer $API_KEY" -H 'Content-Type: application/json' \
+                    -d '{"model": "qwen3-0.6b", "max_tokens": 200, "chat_template_kwargs": {"enable_thinking": false},
+                         "messages": [{"role": "user", "content": "Write a short story about a lighthouse."}]}' \
+                    http://habi-llm:8000/v1/chat/completions
+                done
+              }
+              for i in $(seq "$WORKERS"); do worker & done
+              wait
+              echo done

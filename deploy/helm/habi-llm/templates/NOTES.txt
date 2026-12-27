@@ -1,0 +1,13 @@
+{{ include "habi-llm.servedModelName" . }} on {{ .Values.engine }} is starting. The first start downloads the model.
+
+Watch it come up:
+  kubectl -n {{ .Release.Namespace }} get pods -w
+
+Check it end to end:
+  helm -n {{ .Release.Namespace }} test {{ .Release.Name }} --logs
+
+Talk to it from your machine:
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "habi-llm.fullname" . }} 8000:{{ .Values.service.port }}
+  export KEY=$(kubectl -n {{ .Release.Namespace }} get secret {{ include "habi-llm.secretName" . }} -o jsonpath='{.data.api-key}' | base64 -d)
+  curl -s localhost:8000/v1/chat/completions -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
+    -d '{"model": "{{ include "habi-llm.servedModelName" . }}", "messages": [{"role": "user", "content": "hi"}]}'

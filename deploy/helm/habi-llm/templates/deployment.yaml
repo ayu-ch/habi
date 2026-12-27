@@ -1,0 +1,174 @@
+{{- $fullname := include "habi-llm.fullname" . -}}
+{{- $vllm := .Values.vllm -}}
+{{- $llama := .Values.llamacpp -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}
+  labels:
+    {{- include "habi-llm.labels" . | nindent 4 }}
+spec:
+  {{- if not .Values.autoscaling.enabled }}
+  replicas: {{ .Values.replicaCount }}
+  {{- end }}
+  strategy:
+    {{- toYaml .Values.strategy | nindent 4 }}
+  selector:
+    matchLabels:
+      {{- include "habi-llm.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "habi-llm.labels" . | nindent 8 }}
+    spec:
+      # Time for requests that are still streaming to finish when a pod is stopped
+      terminationGracePeriodSeconds: 60
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: server
+          {{- if eq .Values.engine "vllm" }}
+          image: {{ $vllm.image }}
+          command: ["vllm", "serve"]
+          args:
+            - {{ $vllm.model | quote }}
+            - --served-model-name={{ $vllm.servedModelName }}
+            - --host=0.0.0.0
+            - --port={{ .Values.service.port }}
+            - --max-model-len={{ $vllm.maxModelLen }}
+            - --gpu-memory-utilization={{ $vllm.gpuMemoryUtilization }}
+            - --tensor-parallel-size={{ $vllm.tensorParallelSize }}
+            # Same flags as serve/llm.py: tool calls, Qwen3's thinking parser, prefix caching
+            - --enable-auto-tool-choice
+            - --tool-call-parser=hermes
+            - --reasoning-parser=qwen3
+            - --enable-prefix-caching
+            - --enable-prompt-tokens-details
+            {{- if eq $vllm.speculative "eagle3" }}
+            - '--speculative-config={"method": "eagle3", "model": "RedHatAI/Qwen3-8B-speculator.eagle3", "num_speculative_tokens": 3}'
+            {{- end }}
+            {{- range $vllm.extraArgs }}
+            - {{ . | quote }}
+            {{- end }}
+          env:
+            - name: VLLM_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "habi-llm.secretName" . }}
+                  key: api-key
+            - name: HF_HOME
+              value: /models/huggingface
+            - name: VLLM_CACHE_ROOT
+              value: /models/vllm
+          resources:
+            {{- $res := deepCopy $vllm.resources }}
+            {{- $_ := set $res.limits "nvidia.com/gpu" $vllm.tensorParallelSize }}
+            {{- toYaml $res | nindent 12 }}
+          {{- else }}
+          image: {{ $llama.image }}
+          # llama.cpp takes "--flag value", not "--flag=value"
+          args:
+            - --hf-repo
+            - {{ $llama.model | quote }}
+            - --alias
+            - {{ $llama.servedModelName | quote }}
+            - --host
+            - 0.0.0.0
+            - --port
+            - {{ .Values.service.port | quote }}
+            - --ctx-size
+            - {{ $llama.contextSize | quote }}
+            - --parallel
+            - {{ $llama.parallel | quote }}
+            - --threads
+            - {{ $llama.threads | quote }}
+            - --cache-ram
+            - {{ $llama.cacheRamMiB | quote }}
+            # Prometheus metrics on /metrics, and the model's own chat template (tool calls)
+            - --metrics
+            - --jinja
+            # Read from a file, so the key isn't in the pod spec or an environment variable
+            - --api-key-file
+            - /etc/habi-llm/api-key
+            {{- range $llama.extraArgs }}
+            - {{ . | quote }}
+            {{- end }}
+          env:
+            - name: LLAMA_CACHE
+              value: /models/llama.cpp
+          resources:
+            {{- toYaml $llama.resources | nindent 12 }}
+          {{- end }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.service.port }}
+          # /health answers 200 only once the model is loaded.
+          # startup: allows the slow first start, then hands over to the other two.
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            failureThreshold: {{ .Values.probes.startupFailureThreshold }}
+          # readiness: no traffic until it passes, and traffic stops if it fails
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+            failureThreshold: 2
+          # liveness: restarts the container if the server hangs. Kept loose so a busy server isn't killed.
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 4
+          lifecycle:
+            # Give the Service a moment to stop sending new requests before the server shuts down
+            preStop:
+              sleep:
+                seconds: 10
+          volumeMounts:
+            - name: models
+              mountPath: /models
+            {{- if eq .Values.engine "vllm" }}
+            - name: shm
+              mountPath: /dev/shm
+            {{- else }}
+            - name: api-key
+              mountPath: /etc/habi-llm
+              readOnly: true
+            {{- end }}
+      volumes:
+        - name: models
+          {{- if .Values.modelCache.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ $fullname }}-models
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        {{- if eq .Values.engine "vllm" }}
+        - name: shm
+          emptyDir:
+            medium: Memory
+            sizeLimit: {{ $vllm.shmSize }}
+        {{- else }}
+        - name: api-key
+          secret:
+            secretName: {{ include "habi-llm.secretName" . }}
+            items:
+              - key: api-key
+                path: api-key
+        {{- end }}

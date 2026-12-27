@@ -1,0 +1,29 @@
+# A laptop kind cluster or CI: llama.cpp with a 0.6B model on the CPU.
+# Same chart, same probes, metrics, alerts and autoscaling as production.
+engine: llamacpp
+
+# CPUs are not scarce here, so start the new pod before stopping the old one (no downtime)
+strategy:
+  type: RollingUpdate
+  rollingUpdate:
+    maxSurge: 1
+    maxUnavailable: 0
+
+modelCache:
+  size: 2Gi
+
+probes:
+  startupFailureThreshold: 30
+
+tolerations: []
+
+autoscaling:
+  enabled: true
+  minReplicas: 1
+  maxReplicas: 2
+  waitingPerPod: 2
+  cooldownSeconds: 60
+
+monitoring:
+  rules:
+    queueWaiting: 3

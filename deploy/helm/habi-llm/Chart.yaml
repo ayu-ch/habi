@@ -1,0 +1,7 @@
+apiVersion: v2
+name: habi-llm
+description: habi's model server (vLLM on a GPU, or llama.cpp on a CPU) with its metrics, alerts, dashboard and autoscaling
+type: application
+version: 0.3.0
+# The vLLM version the gpu setup was measured with (serve/llm.py)
+appVersion: "0.34.0"

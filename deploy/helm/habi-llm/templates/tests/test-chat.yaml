@@ -1,0 +1,40 @@
+# `helm test <release>` runs this pod: one chat request through the Service, with the API key
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ include "habi-llm.fullname" . }}-test-chat
+  # Not the server's labels, so the Service and the PodDisruptionBudget don't select this pod
+  labels:
+    app.kubernetes.io/name: {{ .Chart.Name }}-test
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  annotations:
+    helm.sh/hook: test
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  restartPolicy: Never
+  containers:
+    - name: chat
+      image: curlimages/curl:8.24.0
+      env:
+        - name: API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: {{ include "habi-llm.secretName" . }}
+              key: api-key
+      command: ["sh", "-c"]
+      args:
+        - |
+          set -e
+          url=http://{{ include "habi-llm.fullname" . }}:{{ .Values.service.port }}
+          echo "without the key (want 401):"
+          code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{}' $url/v1/chat/completions)
+          echo "$code"; [ "$code" = 401 ]
+          echo "with the key (want 200 and a reply):"
+          code=$(curl -s -o /tmp/out -w '%{http_code}' --max-time 120 \
+            -H "Authorization: Bearer $API_KEY" -H 'Content-Type: application/json' \
+            -d '{"model": "{{ include "habi-llm.servedModelName" . }}", "max_tokens": 32,
+                 "messages": [{"role": "user", "content": "Reply with one word: hello"}],
+                 "chat_template_kwargs": {"enable_thinking": false}}' \
+            $url/v1/chat/completions)
+          cat /tmp/out; echo; echo "$code"
+          [ "$code" = 200 ] && grep -q '"choices"' /tmp/out

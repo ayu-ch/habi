@@ -1,4 +1,4 @@
-"""Writes the two Grafana dashboards in monitoring/. Edit here, then run: python3 monitoring/make_dashboards.py monitoring"""
+"""Writes the Grafana dashboards in monitoring/ and deploy/helm/habi-llm/dashboards/. Edit here, then run: python3 monitoring/make_dashboards.py monitoring"""
 import json, sys
 out = sys.argv[1]
 
@@ -34,6 +34,31 @@ engine = [
 dash = {"title": "habi · vLLM engine", "uid": "habi-vllm-engine", "schemaVersion": 39, "time": {"from": "now-30m", "to": "now"},
         "refresh": "5s", "tags": ["habi", "vllm"], "panels": [panel(i, t, tg, u, desc=d) for i, (t, tg, u, d) in enumerate(engine)]}
 json.dump(dash, open(f"{out}/local/grafana/dashboards/vllm-engine.json", "w"), indent=2)
+# The Helm chart ships the same dashboard to kube-prometheus-stack's Grafana
+chart = f"{out}/../deploy/helm/habi-llm/dashboards"
+json.dump(dash, open(f"{chart}/vllm-engine.json", "w"), indent=2)
+
+# ── Kubernetes, local setup: llama.cpp's metrics plus the pods' own (kube-state-metrics, cAdvisor) ──
+pods = 'namespace="habi",container="server"'
+llama = [
+    ("Requests running and waiting", [P("sum(llamacpp:requests_processing)", "running"), P("sum(llamacpp:requests_deferred)", "waiting")], "short",
+     "Waiting is what KEDA scales on: a pod per 2 waiting requests."),
+    ("Pods", [P('kube_deployment_status_replicas_available{namespace="habi",deployment="habi-llm"}', "ready"),
+              P('kube_horizontalpodautoscaler_status_desired_replicas{namespace="habi"}', "wanted by the autoscaler")], "short",
+     "The autoscaler asks for more pods when requests wait. New pods count once their readiness probe passes."),
+    ("Token throughput", [P("sum(rate(llamacpp:prompt_tokens_total[1m]))", "prompt tok/s"), P("sum(rate(llamacpp:tokens_predicted_total[1m]))", "generated tok/s")], "short", ""),
+    ("Decode speed", [P("sum(rate(llamacpp:tokens_predicted_total[1m])) / sum(rate(llamacpp:tokens_predicted_seconds_total[1m]))", "tok/s while decoding")], "short",
+     "Tokens per second of decoding time. Drops when several requests share the CPU."),
+    ("Memory per pod", [P(f"container_memory_working_set_bytes{{{pods}}}", "{{pod}}"),
+                        P(f'max(kube_pod_container_resource_limits{{{pods},resource="memory"}})', "limit")], "bytes",
+     "Above the limit, the kernel kills the container (OOMKilled) and Kubernetes restarts it."),
+    ("CPU per pod", [P(f"rate(container_cpu_usage_seconds_total{{{pods}}}[1m])", "{{pod}}")], "short", "CPU cores in use."),
+    ("Restarts in the last 15 minutes", [P(f"increase(kube_pod_container_status_restarts_total{{{pods}}}[15m])", "{{pod}}")], "short",
+     "Crash loops, failed liveness probes and out-of-memory kills all show here."),
+]
+dash = {"title": "habi · llama.cpp engine", "uid": "habi-llamacpp-engine", "schemaVersion": 39, "time": {"from": "now-30m", "to": "now"},
+        "refresh": "5s", "tags": ["habi", "llamacpp"], "panels": [panel(i, t, tg, u, desc=d) for i, (t, tg, u, d) in enumerate(llama)]}
+json.dump(dash, open(f"{chart}/llamacpp-engine.json", "w"), indent=2)
 
 # ── Grafana Cloud: the Worker's per-request events in Loki ──
 DS = {"type": "loki", "uid": "${loki}"}

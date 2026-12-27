@@ -1,0 +1,18 @@
+{{- if .Values.monitoring.dashboard.enabled }}
+# kube-prometheus-stack's Grafana loads every ConfigMap with this label as a dashboard
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "habi-llm.fullname" . }}-dashboard
+  labels:
+    {{- include "habi-llm.labels" . | nindent 4 }}
+    grafana_dashboard: "1"
+data:
+  {{- if eq .Values.engine "vllm" }}
+  vllm-engine.json: |-
+    {{- .Files.Get "dashboards/vllm-engine.json" | nindent 4 }}
+  {{- else }}
+  llamacpp-engine.json: |-
+    {{- .Files.Get "dashboards/llamacpp-engine.json" | nindent 4 }}
+  {{- end }}
+{{- end }}

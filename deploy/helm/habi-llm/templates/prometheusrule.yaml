@@ -1,0 +1,72 @@
+{{- if .Values.monitoring.rules.enabled }}
+{{- $sel := include "habi-llm.metricSelector" . }}
+{{- $pod := printf "namespace=\"%s\",pod=~\"%s-.*\",container=\"server\"" .Release.Namespace (include "habi-llm.fullname" .) }}
+{{- $r := .Values.monitoring.rules }}
+# Alerts. Prometheus checks them, Alertmanager sends them on (Slack, PagerDuty, email).
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "habi-llm.fullname" . }}
+  labels:
+    {{- include "habi-llm.labels" . | nindent 4 }}
+spec:
+  groups:
+    - name: habi-llm
+      rules:
+        - alert: HabiLLMDown
+          # No pod is answering /metrics: all crashed, not ready, or none scheduled
+          expr: absent(up{ {{- $sel -}} } == 1)
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: No healthy habi model server in {{ .Release.Namespace }}
+            description: Clients fall back to Gemini. Check `kubectl get pods` and the events of the newest pod.
+        - alert: HabiLLMRestarting
+          expr: increase(kube_pod_container_status_restarts_total{ {{- $pod -}} }[15m]) > 2
+          labels:
+            severity: warning
+          annotations:
+            summary: '{{`Pod {{ $labels.pod }} restarted about {{ printf "%.0f" $value }} times in 15 minutes`}}'
+            description: Look at `kubectl describe pod` (last state, exit reason) and `kubectl logs --previous`.
+        - alert: HabiLLMOutOfMemory
+          # Most clusters report the kill as reason OOMKilled. kind reports it as Error with exit code 137
+          # (SIGKILL), so match either, and only if the container restarted recently.
+          expr: |-
+            (
+              max by (namespace, pod, container) (kube_pod_container_status_last_terminated_reason{ {{- $pod -}},reason="OOMKilled"})
+              or max by (namespace, pod, container) (kube_pod_container_status_last_terminated_exitcode{ {{- $pod -}} } == 137)
+            )
+            and on (namespace, pod, container) increase(kube_pod_container_status_restarts_total{ {{- $pod -}} }[10m]) > 0
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{`Pod {{ $labels.pod }} was killed, most likely for using more memory than its limit`}}"
+            description: Check `kubectl describe pod` (last state) and the node's kernel log. Raise the limit, or lower the context length, KV cache or prompt cache.
+        - alert: HabiLLMQueueBuilding
+          expr: {{ include "habi-llm.queueQuery" . }} > {{ $r.queueWaiting }}
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{`{{ $value }} requests waiting for more than 5 minutes`}}"
+            description: The servers can't keep up. Check whether autoscaling is at its maximum.
+        {{- if eq .Values.engine "vllm" }}
+        - alert: HabiLLMKVCacheFull
+          expr: max(vllm:kv_cache_usage_perc{ {{- $sel -}} }) > {{ $r.kvCacheUsage }}
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{`KV cache {{ $value | humanizePercentage }} full`}}"
+            description: Requests start getting preempted and recomputed. Add GPUs or lower max-model-len.
+        - alert: HabiLLMSlowFirstToken
+          expr: histogram_quantile(0.95, sum by (le) (rate(vllm:time_to_first_token_seconds_bucket{ {{- $sel -}} }[5m]))) > {{ $r.ttftP95Seconds }}
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{`95th percentile time to first token is {{ $value | humanizeDuration }}`}}"
+            description: Usually queueing (see the queue panel) or long prompts missing the prefix cache.
+        {{- end }}
+{{- end }}

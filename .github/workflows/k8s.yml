@@ -1,0 +1,110 @@
+# Checks the Kubernetes setup on every change to deploy/:
+#   check  lints the chart, validates every manifest against the Kubernetes API schema, validates Terraform
+#   e2e    builds the whole thing in a throwaway kind cluster with the same Terraform you run locally,
+#          then proves it works: a chat request, Prometheus scraping it, alerts loaded, autoscaler created
+name: k8s
+
+on:
+  push:
+    paths: ["deploy/**", ".github/workflows/k8s.yml"]
+  pull_request:
+    paths: ["deploy/**", ".github/workflows/k8s.yml"]
+
+permissions:
+  contents: read
+
+env:
+  HELM_VERSION: v4.3.3
+  TERRAFORM_VERSION: 1.17.3
+  KUBECONFORM_VERSION: v0.8.0
+  CHART: deploy/helm/habi-llm
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@v5
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+
+      - name: Lint the chart (GPU and local values)
+        run: |
+          helm lint $CHART
+          helm lint $CHART -f $CHART/values-local.yaml
+
+      - name: Validate the rendered manifests
+        run: |
+          curl -sSL https://github.com/yannh/kubeconform/releases/download/$KUBECONFORM_VERSION/kubeconform-linux-amd64.tar.gz | tar xz kubeconform
+          # Built-in kinds come from the Kubernetes schema. ServiceMonitor, PrometheusRule and
+          # ScaledObject come from the community catalog of CRD schemas.
+          for values in values.yaml values-local.yaml; do
+            helm template habi-llm $CHART -n habi -f $CHART/$values --set vllm.tensorParallelSize=2 --set vllm.speculative=eagle3 \
+              | ./kubeconform -strict -summary -kubernetes-version 1.37.0 \
+                  -schema-location default \
+                  -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
+          done
+
+      - name: Terraform format and validate
+        working-directory: deploy/terraform
+        run: |
+          terraform fmt -check -recursive
+          terraform init -backend=false -input=false
+          terraform validate
+
+  e2e:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@v5
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+
+      - name: Build everything with Terraform
+        working-directory: deploy/terraform
+        run: |
+          terraform init -input=false
+          terraform apply -auto-approve -input=false
+          echo "KUBECONFIG=$PWD/kubeconfig" >> "$GITHUB_ENV"
+
+      - name: A chat request through the Service
+        run: helm -n habi test habi-llm --logs
+
+      - name: Prometheus scrapes the server and loaded the alerts
+        run: |
+          kubectl -n monitoring port-forward svc/kps-prometheus 9090 >/dev/null &
+          sleep 5
+          q() { curl -sf --get localhost:9090/api/v1/query --data-urlencode "query=$1" | jq -r '.data.result[0].value[1] // "none"'; }
+          # Scrapes happen every 15 s, so give it up to 2 minutes
+          for i in $(seq 24); do
+            up=$(q 'up{namespace="habi",service="habi-llm"}')
+            [ "$up" = 1 ] && break
+            sleep 5
+          done
+          echo "up = $up"; [ "$up" = 1 ]
+          rules=$(curl -sf localhost:9090/api/v1/rules | jq -r '[.data.groups[] | select(.name == "habi-llm") | .rules[].name] | join(" ")')
+          echo "habi-llm alerts: $rules"
+          echo "$rules" | grep -q HabiLLMDown
+
+      - name: KEDA created the autoscaler
+        run: |
+          kubectl -n habi get scaledobject habi-llm
+          kubectl -n habi wait --for=condition=Ready scaledobject/habi-llm --timeout=120s
+          kubectl -n habi get hpa
+
+      - name: Show the cluster on failure
+        if: failure()
+        run: |
+          kubectl get pods -A -o wide || true
+          kubectl -n habi describe pods || true
+          kubectl -n habi logs deploy/habi-llm --tail=100 || true
+          kubectl get events -A --sort-by=.lastTimestamp | tail -50 || true

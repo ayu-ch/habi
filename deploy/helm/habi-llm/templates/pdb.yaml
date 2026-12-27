@@ -1,0 +1,14 @@
+{{- if or .Values.autoscaling.enabled (gt (int .Values.replicaCount) 1) }}
+# During node maintenance, Kubernetes may only evict pods while at least one stays up
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "habi-llm.fullname" . }}
+  labels:
+    {{- include "habi-llm.labels" . | nindent 4 }}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      {{- include "habi-llm.selectorLabels" . | nindent 6 }}
+{{- end }}

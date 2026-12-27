@@ -1,0 +1,23 @@
+{{- if .Values.monitoring.serviceMonitor.enabled }}
+# Tells the Prometheus Operator to scrape this Service's /metrics
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "habi-llm.fullname" . }}
+  labels:
+    {{- include "habi-llm.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "habi-llm.selectorLabels" . | nindent 6 }}
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: {{ .Values.monitoring.serviceMonitor.interval }}
+      # llama.cpp asks for the API key on /metrics. vLLM doesn't, and ignores it.
+      authorization:
+        type: Bearer
+        credentials:
+          name: {{ include "habi-llm.secretName" . }}
+          key: api-key
+{{- end }}

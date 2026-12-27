@@ -1,0 +1,117 @@
+# Defaults are the production setup: vLLM serving Qwen3-8B on one NVIDIA GPU.
+# values-local.yaml switches to llama.cpp on a CPU for kind and CI.
+
+# Which server runs the model.
+#   vllm      needs an NVIDIA GPU (the node must run NVIDIA's device plugin or GPU Operator)
+#   llamacpp  runs on a CPU, for a laptop cluster or CI
+engine: vllm
+
+vllm:
+  image: vllm/vllm-openai:v0.34.0
+  model: Qwen/Qwen3-8B-FP8
+  servedModelName: qwen3-8b
+  maxModelLen: 32768
+  gpuMemoryUtilization: 0.90
+  # GPUs per pod. 2 splits every layer across 2 GPUs (tensor parallel).
+  # The pod then asks Kubernetes for that many GPUs on one node.
+  tensorParallelSize: 1
+  # "eagle3" adds Red Hat's draft model for speculative decoding (see serve/README.md)
+  speculative: ""
+  extraArgs: []
+  resources:
+    requests:
+      cpu: "4"
+      memory: 24Gi
+    limits:
+      memory: 32Gi
+  # Shared memory for the GPU processes to talk to each other (needed when tensorParallelSize > 1)
+  shmSize: 4Gi
+
+llamacpp:
+  image: ghcr.io/ggml-org/llama.cpp:server-b13597
+  # Hugging Face repo and quantization, downloaded on first start into the model cache
+  model: ggml-org/Qwen3-0.6B-GGUF:Q4_0
+  servedModelName: qwen3-0.6b
+  contextSize: 4096
+  # Requests decoded at the same time. The rest wait in a queue, which autoscaling watches.
+  parallel: 1
+  threads: 2
+  # RAM for reusing past prompts. llama.cpp's default (8 GB) grows past the memory limit
+  # under load and the pod gets OOM-killed, so keep it well under the limit.
+  cacheRamMiB: 256
+  extraArgs: []
+  resources:
+    requests:
+      cpu: "1"
+      memory: 768Mi
+    limits:
+      memory: 1536Mi
+
+# Used when autoscaling is off
+replicaCount: 1
+
+# GPUs are scarce, so an update stops the old pod before starting the new one.
+# With spare capacity you'd use maxSurge: 1, maxUnavailable: 0 for no downtime.
+strategy:
+  type: RollingUpdate
+  rollingUpdate:
+    maxSurge: 0
+    maxUnavailable: 1
+
+# The key clients send as "Authorization: Bearer <key>".
+apiKey:
+  # Name of a Secret you made yourself (production: from a secrets manager), with the key under "api-key"
+  existingSecret: ""
+  # Otherwise the chart makes the Secret. Empty means a random key, kept across upgrades.
+  value: ""
+
+# Downloaded weights live here, so a restart doesn't download them again.
+modelCache:
+  enabled: true
+  size: 40Gi
+  storageClass: ""
+  # One node only. Several pods on different nodes need ReadWriteMany storage (NFS, Filestore, EFS).
+  accessMode: ReadWriteOnce
+
+service:
+  port: 8000
+
+probes:
+  # How long a new pod may take before it's ready: downloading weights, loading them, compiling.
+  # failureThreshold x periodSeconds = 60 x 10 s = 10 minutes.
+  startupFailureThreshold: 60
+
+nodeSelector: {}
+# GPU nodes are usually tainted so only GPU pods land on them
+tolerations:
+  - key: nvidia.com/gpu
+    operator: Exists
+    effect: NoSchedule
+affinity: {}
+
+monitoring:
+  # Needs the Prometheus Operator (kube-prometheus-stack) installed in the cluster
+  serviceMonitor:
+    enabled: true
+    interval: 15s
+  rules:
+    enabled: true
+    # Alert thresholds
+    queueWaiting: 5          # requests waiting, summed over all pods, for 5 minutes
+    kvCacheUsage: 0.9        # vLLM only: share of KV cache in use
+    ttftP95Seconds: 3        # vLLM only: 95th percentile time to first token
+  # A Grafana dashboard, picked up by kube-prometheus-stack's Grafana
+  dashboard:
+    enabled: true
+
+# Scale on queue length with KEDA (needs KEDA installed).
+# A busy LLM server shows it first as requests waiting, before CPU or memory move.
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 3
+  # Add a pod for every this many waiting requests
+  waitingPerPod: 5
+  # How long the queue must stay short before removing a pod
+  cooldownSeconds: 300
+  prometheusAddress: http://kps-prometheus.monitoring.svc:9090

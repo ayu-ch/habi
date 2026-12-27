@@ -1,0 +1,30 @@
+{{- if .Values.autoscaling.enabled }}
+# KEDA reads the queue length from Prometheus and sets the number of pods:
+# pods = ceil(waiting requests / waitingPerPod), between minReplicas and maxReplicas
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: {{ include "habi-llm.fullname" . }}
+  labels:
+    {{- include "habi-llm.labels" . | nindent 4 }}
+spec:
+  scaleTargetRef:
+    name: {{ include "habi-llm.fullname" . }}
+  minReplicaCount: {{ .Values.autoscaling.minReplicas }}
+  maxReplicaCount: {{ .Values.autoscaling.maxReplicas }}
+  pollingInterval: 15
+  cooldownPeriod: {{ .Values.autoscaling.cooldownSeconds }}
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleDown:
+          stabilizationWindowSeconds: {{ .Values.autoscaling.cooldownSeconds }}
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: {{ .Values.autoscaling.prometheusAddress }}
+        query: {{ include "habi-llm.queueQuery" . | quote }}
+        threshold: {{ .Values.autoscaling.waitingPerPod | quote }}
+        # No data (Prometheus just restarted) counts as an empty queue
+        ignoreNullValues: "true"
+{{- end }}
