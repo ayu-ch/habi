@@ -5,6 +5,7 @@
 // applies or dismisses them.
 // ─────────────────────────────────────────────────────────────
 import * as Speech from 'expo-speech';
+import { Platform } from 'react-native';
 import { create } from 'zustand';
 import { reportError } from '../lib/report';
 import { callWorker, friendlyError } from '../lib/worker';
@@ -45,7 +46,7 @@ interface AgentState {
   reset: () => void;
   send: (text: string) => Promise<void>;
   /** Send a voice recording (base64 m4a) straight to the agent. */
-  sendVoice: (audio: string, seconds: number) => Promise<void>;
+  sendVoice: (audio: { data: string; mimeType: string }, seconds: number) => Promise<void>;
   toggle: (item: number, idx: number) => void;
   apply: (item: number) => void;
   dismiss: (item: number) => void;
@@ -128,6 +129,8 @@ export const useAgent = create<AgentState>()((set, get) => {
     },
     toggleVoice: () => {
       if (get().voice) Speech.stop();
+      // iPhone browsers only allow speech after a tap has started some, so start it here.
+      else if (Platform.OS === 'web') Speech.speak('Voice on');
       set((s) => ({ voice: !s.voice }));
     },
     reset: () => {
@@ -142,7 +145,7 @@ export const useAgent = create<AgentState>()((set, get) => {
     },
 
     sendVoice: async (audio, seconds) => {
-      await talk({ audio: { data: audio, mimeType: 'audio/m4a' } }, { role: 'user', text: '', voice: seconds });
+      await talk({ audio }, { role: 'user', text: '', voice: seconds });
     },
 
     toggle: (item, idx) =>

@@ -4,6 +4,7 @@
 // Uses the pure-JS Firebase SDK, which runs in Expo Go.
 // ─────────────────────────────────────────────────────────────
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Platform } from 'react-native';
 import { getApp, getApps, initializeApp } from 'firebase/app';
 import * as fbAuth from 'firebase/auth';
 import type { Auth } from 'firebase/auth';
@@ -20,8 +21,12 @@ const getReactNativePersistence = (fbAuth as any).getReactNativePersistence as (
 let auth: Auth;
 try {
   auth = fbAuth.initializeAuth(app, {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    persistence: getReactNativePersistence(AsyncStorage) as any,
+    // The web app keeps the login in the browser. getReactNativePersistence doesn't exist there.
+    persistence:
+      Platform.OS === 'web'
+        ? [fbAuth.indexedDBLocalPersistence, fbAuth.browserLocalPersistence]
+        : // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          (getReactNativePersistence(AsyncStorage) as any),
   });
 } catch {
   // Fast refresh can re-run this after auth is already initialized.

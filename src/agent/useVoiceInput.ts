@@ -12,17 +12,24 @@ import {
   useAudioRecorder,
   useAudioRecorderState,
 } from 'expo-audio';
-import { File } from 'expo-file-system';
 import { reportError } from '../lib/report';
+import { readRecording } from './readRecording';
 
 // Speech doesn't need music quality: 16 kHz mono AAC keeps uploads small.
-const OPTIONS = { ...RecordingPresets.HIGH_QUALITY, sampleRate: 16_000, numberOfChannels: 1, bitRate: 32_000 };
+const OPTIONS = {
+  ...RecordingPresets.HIGH_QUALITY,
+  sampleRate: 16_000,
+  numberOfChannels: 1,
+  bitRate: 32_000,
+  // Browsers that can't record mp4 use their own default (webm).
+  web: { mimeType: 'audio/mp4', bitsPerSecond: 32_000 },
+};
 export const MAX_SECONDS = 90;
 
 export type VoicePhase = 'idle' | 'recording' | 'reading';
 
-/** @param onAudio receives the recording as base64 m4a, plus its length in seconds. */
-export function useVoiceInput(onAudio: (audio: string, seconds: number) => void) {
+/** @param onAudio receives the recording as base64 with its audio type, plus its length in seconds. */
+export function useVoiceInput(onAudio: (audio: { data: string; mimeType: string }, seconds: number) => void) {
   const recorder = useAudioRecorder(OPTIONS);
   const rec = useAudioRecorderState(recorder, 250);
   const [reading, setReading] = useState(false);
@@ -60,14 +67,7 @@ export function useVoiceInput(onAudio: (audio: string, seconds: number) => void)
       await setAudioModeAsync({ allowsRecording: false });
       const uri = recorder.uri;
       if (!uri) throw new Error('No recording');
-      const file = new File(uri);
-      const audio = await file.base64();
-      try {
-        file.delete();
-      } catch {
-        // best effort; the OS clears the cache directory anyway
-      }
-      onAudio(audio, seconds);
+      onAudio(await readRecording(uri), seconds);
     } catch (e) {
       reportError(e, 'read recording');
       setError('Could not read the recording. Try again.');

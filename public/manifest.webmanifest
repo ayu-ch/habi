@@ -1,0 +1,16 @@
+{
+  "name": "habi",
+  "short_name": "habi",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0B0A0A",
+  "theme_color": "#0B0A0A",
+  "icons": [
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

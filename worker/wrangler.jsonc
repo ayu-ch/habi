@@ -6,6 +6,8 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-05-01",
   "observability": { "enabled": true },
+  // The web app (npx expo export -p web, from the repo root), served at the Worker's own address.
+  "assets": { "directory": "../dist" },
   // Per-user usage counters (src/quota.ts) and, for the self-hosted model, per-user chats (src/chat.ts).
   // SQLite-backed Durable Objects work on the Free plan.
   "durable_objects": {
